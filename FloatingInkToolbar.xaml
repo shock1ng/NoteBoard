@@ -1,0 +1,156 @@
+<UserControl
+    x:Class="JohnnyboardPdf.FloatingInkToolbar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False">
+    <UserControl.Resources>
+        <SolidColorBrush x:Key="InkDockFace" Color="#131B28"/>
+        <SolidColorBrush x:Key="InkDockRule" Color="#2B3A50"/>
+        <SolidColorBrush x:Key="InkDockText" Color="#F2F6FC"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#4B8DFF"/>
+        <SolidColorBrush x:Key="InkDockHover" Color="#2A4879"/>
+        <SolidColorBrush x:Key="InkDockPressed" Color="#345794"/>
+        <SolidColorBrush x:Key="InkDockSelected" Color="#20375F"/>
+        <SolidColorBrush x:Key="InkDockSelectedHover" Color="#294775"/>
+        <SolidColorBrush x:Key="InkDockSelectedPressed" Color="#192D4D"/>
+        <SolidColorBrush x:Key="InkDockSelectedText" Color="#FFFFFF"/>
+        <Style x:Key="InkDockButtonBase" TargetType="ButtonBase">
+            <Setter Property="Width" Value="42"/>
+            <Setter Property="Height" Value="42"/>
+            <Setter Property="Foreground" Value="{StaticResource InkDockText}"/>
+            <Setter Property="UseSystemFocusVisuals" Value="True"/>
+            <Setter Property="FocusVisualPrimaryBrush" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="FocusVisualSecondaryBrush" Value="{StaticResource InkDockFace}"/>
+            <Setter Property="FocusVisualMargin" Value="-2"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ButtonBase">
+                        <ContentPresenter x:Name="Tile" Background="Transparent" CornerRadius="6"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                          AutomationProperties.AccessibilityView="Raw">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal"/>
+                                    <VisualState x:Name="PointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="Tile.Background" Value="{StaticResource InkDockHover}"/>
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="Tile.Background" Value="{StaticResource InkDockPressed}"/>
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled">
+                                        <VisualState.Setters>
+                                            <Setter Target="Tile.Opacity" Value="0.34"/>
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Checked">
+                                        <VisualState.Setters>
+                                            <Setter Target="Tile.Background" Value="{StaticResource InkDockSelected}"/>
+                                            <Setter Target="Tile.Foreground" Value="{StaticResource InkDockSelectedText}"/>
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="CheckedPointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="Tile.Background" Value="{StaticResource InkDockSelectedHover}"/>
+                                            <Setter Target="Tile.Foreground" Value="{StaticResource InkDockSelectedText}"/>
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="CheckedPressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="Tile.Background" Value="{StaticResource InkDockSelectedPressed}"/>
+                                            <Setter Target="Tile.Foreground" Value="{StaticResource InkDockSelectedText}"/>
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="CheckedDisabled">
+                                        <VisualState.Setters>
+                                            <Setter Target="Tile.Background" Value="{StaticResource InkDockRule}"/>
+                                            <Setter Target="Tile.Opacity" Value="0.52"/>
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                        </ContentPresenter>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="InkDockButton" TargetType="Button" BasedOn="{StaticResource InkDockButtonBase}"/>
+        <Style x:Key="InkDockToggle" TargetType="ToggleButton" BasedOn="{StaticResource InkDockButtonBase}"/>
+        <Style x:Key="InkDockGlyph" TargetType="FontIcon">
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="17"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Border Background="{StaticResource InkDockFace}" BorderBrush="{StaticResource InkDockRule}" BorderThickness="1" CornerRadius="8" Padding="4">
+      <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <Button x:Name="AddToolButton" Width="48" Height="48" Style="{StaticResource InkDockButton}" Tag="AddTool"
+                Click="Tool_Click" AutomationProperties.Name="添加画笔" ToolTipService.ToolTip="添加画笔">
+            <StackPanel x:Name="AddToolContent" Orientation="Vertical" Spacing="2" VerticalAlignment="Center">
+                <FontIcon FontFamily="Segoe MDL2 Assets" FontSize="14" Glyph="&#xE710;"
+                          Foreground="{StaticResource AccentBrush}"/>
+                <TextBlock x:Name="AddToolLabel" Text="添加画笔" FontSize="11" FontWeight="SemiBold"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </StackPanel>
+        </Button>
+        <ScrollViewer x:Name="RailScroller" Grid.Row="1" Grid.ColumnSpan="2"
+                      HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollMode="Enabled" VerticalScrollBarVisibility="Auto"
+                      IsHorizontalScrollChainingEnabled="False" IsVerticalScrollChainingEnabled="False"
+                      ZoomMode="Disabled" IsTabStop="False">
+            <StackPanel x:Name="Rail" Orientation="Vertical" Spacing="3" HorizontalAlignment="Center">
+                <ToggleButton x:Name="PanButton" Style="{StaticResource InkDockToggle}" Tag="Pan" Click="Tool_Click"
+                              AutomationProperties.Name="移动页面" ToolTipService.ToolTip="移动页面">
+                    <Grid Width="20" Height="20">
+                        <FontIcon FontFamily="Segoe UI Symbol" FontSize="15" Glyph="&#x270B;"
+                                  Foreground="{Binding Foreground, ElementName=PanButton}"
+                                  HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                        <Path Width="9" Height="11" Stretch="Uniform" Fill="{StaticResource AccentBrush}"
+                              HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                              Data="M 0,0 L 0,15 L 4.2,11.6 L 7,17.6 L 9.8,16.3 L 7,10.6 L 12.4,10.6 Z"/>
+                    </Grid>
+                </ToggleButton>
+                <ToggleButton x:Name="EraserButton" Style="{StaticResource InkDockToggle}" Tag="Eraser" Click="Tool_Click"
+                              AutomationProperties.Name="橡皮擦" ToolTipService.ToolTip="橡皮擦"/>
+                <Border x:Name="SettingsRule" Background="{StaticResource InkDockRule}" Width="24" Height="1" Margin="0,2"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <StackPanel x:Name="PresetRail" Orientation="Vertical" Spacing="3" Visibility="Collapsed"/>
+                <Button Style="{StaticResource InkDockButton}" AutomationProperties.Name="停靠工具栏"
+                        ToolTipService.ToolTip="停靠工具栏"
+                        HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Button.Flyout>
+                        <MenuFlyout x:Name="DockMenu" Placement="Right">
+                            <ToggleMenuFlyoutItem x:Name="LeftDockItem" Text="停靠在左侧" Tag="Left" Click="Dock_Click"/>
+                            <ToggleMenuFlyoutItem x:Name="RightDockItem" Text="停靠在右侧" Tag="Right" Click="Dock_Click"/>
+                            <ToggleMenuFlyoutItem x:Name="TopDockItem" Text="停靠在顶部" Tag="Top" Click="Dock_Click"/>
+                            <ToggleMenuFlyoutItem x:Name="BottomDockItem" Text="停靠在底部" Tag="Bottom" Click="Dock_Click"/>
+                        </MenuFlyout>
+                    </Button.Flyout>
+                    <Grid Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <SymbolIcon x:Name="DockGlyph" Symbol="DockLeft" RenderTransformOrigin="0.5,0.5"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <SymbolIcon.RenderTransform>
+                                <RotateTransform x:Name="DockRotation"/>
+                            </SymbolIcon.RenderTransform>
+                        </SymbolIcon>
+                    </Grid>
+                </Button>
+            </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+</UserControl>

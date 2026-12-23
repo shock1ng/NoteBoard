@@ -1,0 +1,122 @@
+using System;
+using System.Globalization;
+using Windows.UI;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media;
+
+namespace JohnnyboardPdf
+{
+    public sealed partial class WorkspaceSettingsPanel : UserControl
+    {
+        private const int MinimumPreload = 1;
+        private const int MaximumPreload = 5;
+
+        public WorkspaceSettingsPanel()
+        {
+            InitializeComponent();
+            VersionValue.Text = "版本 " + AppInfo.Version;
+        }
+
+        internal bool Continuous => ReadingMode.IsOn;
+        internal int PreloadPages { get; private set; }
+        internal string StartupMode => StartupChoice.SelectedIndex == 1 ? "resume" : "home";
+        internal string ThemeId => LightChoice.IsChecked == true ? "light" :
+            GraphiteChoice.IsChecked == true ? "graphite" : "navy";
+        internal InkDockEdge DockEdge => Enum.TryParse((DockPosition.SelectedItem as ComboBoxItem)?.Tag as string,
+            out InkDockEdge edge) ? edge : InkDockEdge.Left;
+
+        internal void Configure(bool continuous, int preload, string theme, InkDockEdge dock, string startupMode,
+            Color rule, Color accent)
+        {
+            RequestedTheme = theme == "light" ? ElementTheme.Light : ElementTheme.Dark;
+
+            Color card, combo, hover, selected, segment, text, muted;
+            if (theme == "light")
+            {
+                card = Color.FromArgb(255, 255, 255, 255);
+                combo = Color.FromArgb(255, 247, 249, 252);
+                hover = Color.FromArgb(255, 239, 243, 249);
+                selected = Color.FromArgb(255, 232, 237, 244);
+                segment = Color.FromArgb(255, 255, 255, 255);
+                text = Color.FromArgb(255, 23, 54, 95);
+                muted = Color.FromArgb(255, 87, 102, 122);
+            }
+            else if (theme == "graphite")
+            {
+                card = Color.FromArgb(255, 35, 43, 53);
+                combo = Color.FromArgb(255, 32, 40, 50);
+                hover = Color.FromArgb(255, 42, 53, 66);
+                selected = Color.FromArgb(255, 51, 65, 90);
+                segment = Color.FromArgb(255, 58, 72, 94);
+                text = Color.FromArgb(255, 242, 246, 252);
+                muted = Color.FromArgb(255, 172, 184, 201);
+            }
+            else
+            {
+                card = Color.FromArgb(255, 30, 40, 54);
+                combo = Color.FromArgb(255, 24, 34, 48);
+                hover = Color.FromArgb(255, 36, 50, 68);
+                selected = Color.FromArgb(255, 42, 58, 80);
+                segment = Color.FromArgb(255, 46, 62, 85);
+                text = Color.FromArgb(255, 242, 246, 252);
+                muted = Color.FromArgb(255, 159, 172, 193);
+            }
+
+            SetBrush("CardBrush", card);
+            SetBrush("ComboFillBrush", combo);
+            SetBrush("HoverFillBrush", hover);
+            SetBrush("ItemSelectedBrush", selected);
+            SetBrush("SegmentSelectedBrush", segment);
+            SetBrush("TextBrush", text);
+            SetBrush("MutedTextBrush", muted);
+            SetBrush("DividerBrush", rule);
+            SetBrush("SectionIconBrush", accent);
+            SetBrush("ToggleKnobOnBrush", theme == "light"
+                ? Color.FromArgb(255, 255, 255, 255)
+                : Color.FromArgb(255, 11, 18, 32));
+            Foreground = (Brush)Resources["TextBrush"];
+
+            PreloadPages = Math.Max(MinimumPreload, Math.Min(MaximumPreload, preload));
+            ReadingMode.IsOn = continuous;
+            (theme == "light" ? LightChoice : theme == "graphite" ? GraphiteChoice : NavyChoice).IsChecked = true;
+            DockPosition.SelectedIndex = (int)dock;
+            StartupChoice.SelectedIndex = startupMode == "resume" ? 1 : 0;
+            UpdatePreload();
+        }
+
+        private void SetBrush(string key, Color color) =>
+            ((SolidColorBrush)Resources[key]).Color = color;
+
+        private void ReadingMode_Toggled(object sender, RoutedEventArgs e) => UpdatePreload();
+
+        private void DecreasePreload_Click(object sender, RoutedEventArgs e)
+        {
+            if (PreloadPages > MinimumPreload)
+            {
+                PreloadPages--;
+                UpdatePreload();
+            }
+        }
+
+        private void IncreasePreload_Click(object sender, RoutedEventArgs e)
+        {
+            if (PreloadPages < MaximumPreload)
+            {
+                PreloadPages++;
+                UpdatePreload();
+            }
+        }
+
+        private void UpdatePreload()
+        {
+            if (PreloadValue == null)
+                return;
+
+            PreloadValue.Text = PreloadPages.ToString(CultureInfo.CurrentCulture);
+            DecreasePreload.IsEnabled = Continuous && PreloadPages > MinimumPreload;
+            IncreasePreload.IsEnabled = Continuous && PreloadPages < MaximumPreload;
+            PreloadRow.Opacity = Continuous ? 1 : 0.55;
+        }
+    }
+}

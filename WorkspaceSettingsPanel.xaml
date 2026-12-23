@@ -1,0 +1,570 @@
+<UserControl
+    x:Class="JohnnyboardPdf.WorkspaceSettingsPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <!-- Configure() recolors these same brush instances before the panel is shown. -->
+            <SolidColorBrush x:Key="CardBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="ComboFillBrush" Color="#F7F9FC"/>
+            <SolidColorBrush x:Key="HoverFillBrush" Color="#EFF3F9"/>
+            <SolidColorBrush x:Key="ItemSelectedBrush" Color="#E8EDF4"/>
+            <SolidColorBrush x:Key="SegmentSelectedBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="TextBrush" Color="#17365F"/>
+            <SolidColorBrush x:Key="MutedTextBrush" Color="#57667A"/>
+            <SolidColorBrush x:Key="DividerBrush" Color="#2B3A50"/>
+            <SolidColorBrush x:Key="SectionIconBrush" Color="#87ACF4"/>
+            <SolidColorBrush x:Key="ToggleKnobOnBrush" Color="#FFFFFF"/>
+            <Style x:Key="SectionIcon" TargetType="FontIcon">
+                <Setter Property="Foreground" Value="{StaticResource SectionIconBrush}"/>
+                <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+                <Setter Property="FontSize" Value="18"/>
+                <Setter Property="HorizontalAlignment" Value="Left"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <Style x:Key="CardTitle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="TextWrapping" Value="NoWrap"/>
+            </Style>
+            <Style x:Key="CardDesc" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/>
+                <Setter Property="Margin" Value="0,2,0,0"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+            </Style>
+            <Style x:Key="Card" TargetType="Border">
+                <Setter Property="Background" Value="{StaticResource CardBrush}"/>
+                <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="CornerRadius" Value="8"/>
+                <Setter Property="Padding" Value="14,10"/>
+            </Style>
+            <Style x:Key="ComboItem" TargetType="ComboBoxItem">
+                <Setter Property="Padding" Value="10,9"/>
+                <Setter Property="Margin" Value="0,1"/>
+                <Setter Property="MinHeight" Value="34"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ComboBoxItem">
+                            <Grid>
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal"/>
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="ItemBorder.Background" Value="{StaticResource HoverFillBrush}"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="ItemBorder.Background" Value="{StaticResource ItemSelectedBrush}"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="ItemBorder.Opacity" Value="0.5"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="SelectionStates">
+                                        <VisualState x:Name="Unselected"/>
+                                        <VisualState x:Name="Selected">
+                                            <VisualState.Setters>
+                                                <Setter Target="ItemBorder.Background" Value="{StaticResource ItemSelectedBrush}"/>
+                                                <Setter Target="AccentBar.Opacity" Value="1"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="SelectedUnfocused">
+                                            <VisualState.Setters>
+                                                <Setter Target="ItemBorder.Background" Value="{StaticResource ItemSelectedBrush}"/>
+                                                <Setter Target="AccentBar.Opacity" Value="1"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="SelectedPointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="ItemBorder.Background" Value="{StaticResource ItemSelectedBrush}"/>
+                                                <Setter Target="AccentBar.Opacity" Value="1"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="SelectedPressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="ItemBorder.Background" Value="{StaticResource ItemSelectedBrush}"/>
+                                                <Setter Target="AccentBar.Opacity" Value="1"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="SelectedDisabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="ItemBorder.Opacity" Value="0.5"/>
+                                                <Setter Target="AccentBar.Opacity" Value="1"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Border x:Name="ItemBorder" CornerRadius="4" Background="Transparent"
+                                        Padding="{TemplateBinding Padding}">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Rectangle x:Name="AccentBar" Width="3" RadiusX="1.5" RadiusY="1.5"
+                                                   Fill="{StaticResource SectionIconBrush}" Opacity="0"
+                                                   VerticalAlignment="Stretch" Margin="0,2"/>
+                                        <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}"
+                                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                          Foreground="{TemplateBinding Foreground}"
+                                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                          VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="ModernCombo" TargetType="ComboBox">
+                <Setter Property="Height" Value="34"/>
+                <Setter Property="MinWidth" Value="150"/>
+                <Setter Property="Padding" Value="12,0"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                <Setter Property="Background" Value="{StaticResource ComboFillBrush}"/>
+                <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="HorizontalAlignment" Value="Right"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="ItemContainerStyle" Value="{StaticResource ComboItem}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ComboBox">
+                            <Grid>
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal"/>
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Background.Background" Value="{StaticResource HoverFillBrush}"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Background.Background" Value="{StaticResource ItemSelectedBrush}"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Opacity" Value="0.5"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="FocusStates">
+                                        <VisualState x:Name="Unfocused"/>
+                                        <VisualState x:Name="Focused">
+                                            <VisualState.Setters>
+                                                <Setter Target="FocusBorder.Visibility" Value="Visible"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="PointerFocused"/>
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="DropDownStates">
+                                        <VisualState x:Name="Closed">
+                                            <VisualState.Storyboard>
+                                                <Storyboard>
+                                                    <DoubleAnimation Storyboard.TargetName="GlyphRotate"
+                                                                     Storyboard.TargetProperty="Angle"
+                                                                     To="0" Duration="0:0:0.12"/>
+                                                </Storyboard>
+                                            </VisualState.Storyboard>
+                                        </VisualState>
+                                        <VisualState x:Name="Opened">
+                                            <VisualState.Storyboard>
+                                                <Storyboard>
+                                                    <DoubleAnimation Storyboard.TargetName="GlyphRotate"
+                                                                     Storyboard.TargetProperty="Angle"
+                                                                     To="180" Duration="0:0:0.12"/>
+                                                </Storyboard>
+                                            </VisualState.Storyboard>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Grid x:Name="Root">
+                                    <Border x:Name="Background" Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6"/>
+                                    <Border x:Name="FocusBorder" BorderBrush="{StaticResource SectionIconBrush}"
+                                            BorderThickness="1.5" CornerRadius="7" Margin="-1" Visibility="Collapsed"
+                                            IsHitTestVisible="False"/>
+                                    <Grid Margin="{TemplateBinding Padding}" ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ContentPresenter x:Name="ContentPresenter"
+                                                          Content="{TemplateBinding SelectionBoxItem}"
+                                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                                          Foreground="{TemplateBinding Foreground}"
+                                                          HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="PlaceholderTextBlock" Text="{TemplateBinding PlaceholderText}"
+                                                   Foreground="{StaticResource MutedTextBrush}" FontSize="13"
+                                                   HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                   IsHitTestVisible="False"/>
+                                        <FontIcon x:Name="DropDownGlyph" Grid.Column="1" Glyph="&#xE70D;" FontSize="11"
+                                                  FontFamily="Segoe MDL2 Assets"
+                                                  Foreground="{StaticResource MutedTextBrush}"
+                                                  IsHitTestVisible="False" VerticalAlignment="Center"
+                                                  RenderTransformOrigin="0.5,0.5">
+                                            <FontIcon.RenderTransform>
+                                                <RotateTransform x:Name="GlyphRotate" Angle="0"/>
+                                            </FontIcon.RenderTransform>
+                                        </FontIcon>
+                                    </Grid>
+                                </Grid>
+                                <Popup x:Name="Popup" IsOpen="{TemplateBinding IsDropDownOpen}" VerticalOffset="4">
+                                    <Border Background="{StaticResource CardBrush}"
+                                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                            CornerRadius="8" Padding="6"
+                                            MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource Mode=TemplatedParent}}">
+                                        <ScrollViewer x:Name="ScrollViewer" MaxHeight="260"
+                                                      VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto"
+                                                      HorizontalScrollMode="Disabled"
+                                                      HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsPresenter x:Name="ItemsPresenter"/>
+                                        </ScrollViewer>
+                                    </Border>
+                                </Popup>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="Segment" TargetType="RadioButton">
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="MinHeight" Value="0"/>
+                <Setter Property="Padding" Value="8,6"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                <Setter Property="GroupName" Value="WorkspaceColorTheme"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Grid>
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal"/>
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="HoverOverlay.Opacity" Value="1"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="HoverOverlay.Opacity" Value="1"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Opacity" Value="0.5"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="CheckStates">
+                                        <VisualState x:Name="Unchecked"/>
+                                        <VisualState x:Name="Checked">
+                                            <VisualState.Setters>
+                                                <Setter Target="SegBorder.Background" Value="{StaticResource SegmentSelectedBrush}"/>
+                                                <Setter Target="SegBorder.BorderBrush" Value="{StaticResource DividerBrush}"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Indeterminate"/>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Grid x:Name="Root">
+                                    <Border x:Name="HoverOverlay" CornerRadius="6"
+                                            Background="{StaticResource HoverFillBrush}" Opacity="0"
+                                            IsHitTestVisible="False"/>
+                                    <Border x:Name="SegBorder" CornerRadius="6" Background="Transparent"
+                                            BorderBrush="Transparent" BorderThickness="1"
+                                            Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter Content="{TemplateBinding Content}"
+                                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                          Foreground="{TemplateBinding Foreground}"
+                                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </Grid>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="StepButton" TargetType="Button">
+                <Setter Property="Width" Value="28"/>
+                <Setter Property="Height" Value="28"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="CornerRadius" Value="6"/>
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                <Setter Property="Background" Value="{StaticResource ComboFillBrush}"/>
+                <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Root" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{TemplateBinding CornerRadius}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal"/>
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Background" Value="{StaticResource HoverFillBrush}"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Background" Value="{StaticResource ItemSelectedBrush}"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Opacity" Value="0.5"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  Foreground="{TemplateBinding Foreground}"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="SettingsToggle" TargetType="ToggleSwitch">
+                <Setter Property="Width" Value="44"/>
+                <Setter Property="Height" Value="20"/>
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="MinHeight" Value="0"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                <Setter Property="HorizontalAlignment" Value="Right"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="UseSystemFocusVisuals" Value="False"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToggleSwitch">
+                            <Grid x:Name="Root" Width="44" Height="20" Background="Transparent"
+                                  Control.IsTemplateFocusTarget="True">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal"/>
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Track.BorderBrush" Value="{StaticResource SectionIconBrush}"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Track.Background" Value="{StaticResource ItemSelectedBrush}"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Opacity" Value="0.5"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="ToggleStates">
+                                        <VisualState x:Name="Off"/>
+                                        <VisualState x:Name="Dragging"/>
+                                        <VisualState x:Name="On">
+                                            <VisualState.Setters>
+                                                <Setter Target="OnTrack.Opacity" Value="1"/>
+                                                <Setter Target="OffKnob.Opacity" Value="0"/>
+                                                <Setter Target="OnKnob.Opacity" Value="1"/>
+                                                <Setter Target="KnobTranslate.X" Value="24"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="FocusStates">
+                                        <VisualState x:Name="Unfocused"/>
+                                        <VisualState x:Name="Focused">
+                                            <VisualState.Setters>
+                                                <Setter Target="FocusBorder.Visibility" Value="Visible"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="PointerFocused"/>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Border x:Name="Track" Width="44" Height="20" CornerRadius="10"
+                                        Background="{StaticResource ComboFillBrush}"
+                                        BorderBrush="{StaticResource DividerBrush}" BorderThickness="1"/>
+                                <Border x:Name="OnTrack" Width="44" Height="20" CornerRadius="10"
+                                        Background="{StaticResource SectionIconBrush}"
+                                        BorderBrush="{StaticResource SectionIconBrush}" BorderThickness="1"
+                                        Opacity="0"/>
+                                <Border x:Name="FocusBorder" Width="46" Height="22" CornerRadius="11"
+                                        BorderBrush="{StaticResource SectionIconBrush}" BorderThickness="1.5"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        Visibility="Collapsed" IsHitTestVisible="False"/>
+                                <Grid x:Name="SwitchKnobBounds" Width="40" Height="16" Margin="2,0,0,0"
+                                      HorizontalAlignment="Left" VerticalAlignment="Center"
+                                      IsHitTestVisible="False"/>
+                                <Grid x:Name="SwitchKnob" Width="16" Height="16" Margin="2,0,0,0"
+                                      HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <Ellipse x:Name="OffKnob" Fill="{StaticResource TextBrush}"/>
+                                    <Ellipse x:Name="OnKnob" Fill="{StaticResource ToggleKnobOnBrush}" Opacity="0"/>
+                                    <Grid.RenderTransform>
+                                        <TranslateTransform x:Name="KnobTranslate" X="0"/>
+                                    </Grid.RenderTransform>
+                                </Grid>
+                                <Thumb x:Name="SwitchThumb" AutomationProperties.AccessibilityView="Raw">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Rectangle Fill="Transparent"/>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <StackPanel Spacing="6">
+        <Border Style="{StaticResource Card}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="20"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <FontIcon Style="{StaticResource SectionIcon}" Glyph="&#xE80F;"/>
+                <TextBlock Grid.Column="1" Style="{StaticResource CardTitle}" Text="启动时"/>
+                <ComboBox x:Name="StartupChoice" Grid.Column="2" Style="{StaticResource ModernCombo}"
+                          AutomationProperties.Name="启动时">
+                    <ComboBoxItem Content="显示欢迎页"/>
+                    <ComboBoxItem Content="恢复上次项目"/>
+                </ComboBox>
+            </Grid>
+        </Border>
+        <Border Style="{StaticResource Card}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="20"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <FontIcon Style="{StaticResource SectionIcon}" Glyph="&#xE8A9;"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="连续滚动"/>
+                    <TextBlock Style="{StaticResource CardDesc}" Text="页面上下连读，像翻纸一样阅读长笔记"/>
+                </StackPanel>
+                <ToggleSwitch x:Name="ReadingMode" Grid.Column="2" Width="44" MinWidth="0"
+                              Style="{StaticResource SettingsToggle}"
+                              HorizontalAlignment="Right" VerticalAlignment="Center"
+                              OnContent="" OffContent="" Toggled="ReadingMode_Toggled"
+                              AutomationProperties.Name="连续滚动"/>
+            </Grid>
+        </Border>
+        <Border Style="{StaticResource Card}">
+            <Grid x:Name="PreloadRow" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="20"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <FontIcon Style="{StaticResource SectionIcon}" Glyph="&#xE8F1;"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="预加载页数"/>
+                    <TextBlock Style="{StaticResource CardDesc}" Text="当前页前后各预加载的页数"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <Button x:Name="DecreasePreload" Style="{StaticResource StepButton}" Click="DecreasePreload_Click"
+                            AutomationProperties.Name="减少预加载页数" ToolTipService.ToolTip="减少">
+                        <FontIcon Glyph="&#xE738;" FontSize="12" FontFamily="Segoe MDL2 Assets"
+                                  Foreground="{StaticResource TextBrush}"/>
+                    </Button>
+                    <Border Width="40" Height="28" CornerRadius="6" Background="{StaticResource CardBrush}"
+                            BorderBrush="{StaticResource DividerBrush}" BorderThickness="1">
+                        <TextBlock x:Name="PreloadValue" TextAlignment="Center" VerticalAlignment="Center"
+                                   FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                    </Border>
+                    <Button x:Name="IncreasePreload" Style="{StaticResource StepButton}" Click="IncreasePreload_Click"
+                            AutomationProperties.Name="增加预加载页数" ToolTipService.ToolTip="增加">
+                        <FontIcon Glyph="&#xE710;" FontSize="12" FontFamily="Segoe MDL2 Assets"
+                                  Foreground="{StaticResource TextBrush}"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+        <Border Style="{StaticResource Card}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="20"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <FontIcon Style="{StaticResource SectionIcon}" Glyph="&#xE790;"/>
+                <TextBlock Grid.Column="1" Style="{StaticResource CardTitle}" Text="配色主题"/>
+                <Border Grid.Column="2" CornerRadius="8" Background="{StaticResource ComboFillBrush}"
+                        BorderBrush="{StaticResource DividerBrush}" BorderThickness="1" Padding="2"
+                        VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="NavyChoice" Style="{StaticResource Segment}" AutomationProperties.Name="深蓝主题">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <Ellipse Width="9" Height="9" Fill="#284F8B" Stroke="#7198D1" StrokeThickness="1"/>
+                                <TextBlock Text="深蓝" FontSize="12"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="GraphiteChoice" Style="{StaticResource Segment}" AutomationProperties.Name="石墨主题">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <Ellipse Width="9" Height="9" Fill="#3A4350" Stroke="#9CA7B7" StrokeThickness="1"/>
+                                <TextBlock Text="石墨" FontSize="12"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="LightChoice" Style="{StaticResource Segment}" AutomationProperties.Name="浅色主题">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <Ellipse Width="9" Height="9" Fill="#F3F6FA" Stroke="#919EB1" StrokeThickness="1"/>
+                                <TextBlock Text="浅色" FontSize="12"/>
+                            </StackPanel>
+                        </RadioButton>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+        <Border Style="{StaticResource Card}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="20"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <FontIcon Style="{StaticResource SectionIcon}" Glyph="&#xE90C;"/>
+                <TextBlock Grid.Column="1" Style="{StaticResource CardTitle}" Text="工具栏位置"/>
+                <ComboBox x:Name="DockPosition" Grid.Column="2" Style="{StaticResource ModernCombo}" MinWidth="104"
+                          AutomationProperties.Name="工具栏位置">
+                    <ComboBoxItem Content="左侧" Tag="Left"/>
+                    <ComboBoxItem Content="右侧" Tag="Right"/>
+                    <ComboBoxItem Content="顶部" Tag="Top"/>
+                    <ComboBoxItem Content="底部" Tag="Bottom"/>
+                </ComboBox>
+            </Grid>
+        </Border>
+        <TextBlock x:Name="VersionValue" HorizontalAlignment="Center" FontSize="11"
+                   Foreground="{StaticResource MutedTextBrush}" Margin="0,2,0,0"/>
+    </StackPanel>
+</UserControl>
