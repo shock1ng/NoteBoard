@@ -451,6 +451,52 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
+                <FontIcon Style="{StaticResource SectionIcon}" Glyph="&#xE74E;"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="自动保存"/>
+                    <TextBlock Style="{StaticResource CardDesc}" Text="自动保存项目和 PDF 批注"/>
+                </StackPanel>
+                <ToggleSwitch x:Name="AutoSaveSwitch" Grid.Column="2" Width="44" MinWidth="0" IsOn="True"
+                              Style="{StaticResource SettingsToggle}" HorizontalAlignment="Right"
+                              VerticalAlignment="Center" OnContent="" OffContent=""
+                              AutomationProperties.Name="自动保存"/>
+            </Grid>
+        </Border>
+        <Border Style="{StaticResource Card}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="20"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <FontIcon Style="{StaticResource SectionIcon}" Glyph="&#xE8B7;" FontSize="16"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="数据保存位置"/>
+                    <TextBlock x:Name="LocationLabel" Style="{StaticResource CardDesc}" MaxLines="2"
+                               TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                    <Button x:Name="ResetLocation" Style="{StaticResource StepButton}" Width="32" Height="32"
+                            Click="ResetLocation_Click" ToolTipService.ToolTip="恢复默认位置"
+                            AutomationProperties.Name="恢复默认位置" Visibility="Collapsed">
+                        <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE7A7;" FontSize="14"
+                                  Foreground="{StaticResource TextBrush}"/>
+                    </Button>
+                    <Button x:Name="ChooseLocation" Style="{StaticResource StepButton}" Width="64" Height="32"
+                            Click="ChooseLocation_Click" ToolTipService.ToolTip="选择本地或云盘同步文件夹"
+                            AutomationProperties.Name="更改数据保存位置">
+                        <TextBlock Text="更改" FontSize="13" Foreground="{StaticResource TextBrush}"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+        <Border Style="{StaticResource Card}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="20"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
                 <FontIcon Style="{StaticResource SectionIcon}" Glyph="&#xE80F;"/>
                 <TextBlock Grid.Column="1" Style="{StaticResource CardTitle}" Text="启动时"/>
                 <ComboBox x:Name="StartupChoice" Grid.Column="2" Style="{StaticResource ModernCombo}"

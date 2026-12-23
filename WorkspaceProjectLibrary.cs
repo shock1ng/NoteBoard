@@ -64,14 +64,20 @@ namespace JohnnyboardPdf
 
     internal sealed class WorkspaceProjectLibrary
     {
-        private const string FolderName = "WorkspaceProjects";
-        private const string PreviewFolderName = "WorkspacePreviews";
+        internal const string FolderName = "WorkspaceProjects";
+        internal const string PreviewFolderName = "WorkspacePreviews";
         private const int CreativeVersion = 1;
         private static ApplicationDataContainer Index => ApplicationData.Current.LocalSettings.CreateContainer(
             FolderName, ApplicationDataCreateDisposition.Always);
 
         internal IEnumerable<WorkspaceProject> GetEntries()
         {
+            if (WorkspaceStorage.Current is WorkspaceStorage external)
+            {
+                foreach (var project in external.Projects.Values)
+                    yield return project;
+                yield break;
+            }
             foreach (var pair in Index.Values)
             {
                 if (!Guid.TryParseExact(pair.Key, "N", out _) || !(pair.Value is ApplicationDataCompositeValue entry) ||
@@ -84,7 +90,7 @@ namespace JohnnyboardPdf
             }
         }
 
-        internal WorkspaceProject Create(WorkspaceKind kind)
+        internal async Task<WorkspaceProject> CreateAsync(WorkspaceKind kind)
         {
             if (kind == WorkspaceKind.Pdf)
                 throw new ArgumentOutOfRangeException(nameof(kind));
@@ -93,7 +99,19 @@ namespace JohnnyboardPdf
                 names.Add(entry.Name);
             var project = new WorkspaceProject(Guid.NewGuid().ToString("N"),
                 NextName(kind, names), kind, DateTime.UtcNow.Ticks);
-            return Store(project);
+            var external = WorkspaceStorage.Current;
+            if (external == null)
+                return StoreLocal(project);
+            var folder = await external.Folder.CreateFolderAsync(FolderName, CreationCollisionOption.OpenIfExists);
+            var created = await WorkspaceStorage.WriteJsonAsync(folder, project.Id + ".json", SerializeRecord("", ""), true);
+            try { await external.UpdateAsync(new[] { project }); }
+            catch
+            {
+                try { await created.DeleteAsync(); }
+                catch (Exception) { }
+                throw;
+            }
+            return project;
         }
 
         internal static string NextName(WorkspaceKind kind, ISet<string> names)
@@ -107,13 +125,26 @@ namespace JohnnyboardPdf
             }
         }
 
-        internal WorkspaceProject Open(WorkspaceProject project) =>
-            Store(new WorkspaceProject(project.Id, project.Name, project.Kind, DateTime.UtcNow.Ticks));
+        internal WorkspaceProject Open(WorkspaceProject project)
+        {
+            var opened = new WorkspaceProject(project.Id, project.Name, project.Kind, DateTime.UtcNow.Ticks);
+            if (WorkspaceStorage.Current == null)
+                return StoreLocal(opened);
+            // Merely viewing a synced project should not generate a cloud write.
+            WorkspaceStorage.Current.Projects[project.Id] = opened;
+            return opened;
+        }
 
-        internal WorkspaceProject Rename(WorkspaceProject project, string name) =>
-            Store(new WorkspaceProject(project.Id, name, project.Kind, project.Opened));
+        internal async Task<WorkspaceProject> RenameAsync(WorkspaceProject project, string name)
+        {
+            var renamed = new WorkspaceProject(project.Id, name, project.Kind, project.Opened);
+            if (WorkspaceStorage.Current == null)
+                return StoreLocal(renamed);
+            await WorkspaceStorage.Current.UpdateAsync(new[] { renamed });
+            return renamed;
+        }
 
-        private static WorkspaceProject Store(WorkspaceProject project)
+        internal static WorkspaceProject StoreLocal(WorkspaceProject project)
         {
             Index.Values[project.Id] = new ApplicationDataCompositeValue
             {
@@ -122,39 +153,71 @@ namespace JohnnyboardPdf
             return project;
         }
 
-        internal async Task<(string Markdown, string Canvas)> ReadAsync(WorkspaceProject project)
+        internal static void Unindex(WorkspaceProject project) => Index.Values.Remove(project.Id);
+
+        internal async Task<(string Markdown, string Canvas)> ReadAsync(WorkspaceProject project, bool forEditing = false)
         {
-            var folder = await ApplicationData.Current.LocalFolder.TryGetItemAsync(FolderName) as StorageFolder;
+            var external = WorkspaceStorage.Current;
+            var folder = await WorkspaceStorage.Root.TryGetItemAsync(FolderName) as StorageFolder;
             var file = folder == null ? null : await folder.TryGetItemAsync(project.Id + ".json") as StorageFile;
+            if (file == null && external != null)
+                throw new FileNotFoundException();
             if (file == null)
                 return (string.Empty, string.Empty);
-            var record = JsonObject.Parse(await FileIO.ReadTextAsync(file));
-            if (record.GetNamedNumber("version", 0) != CreativeVersion)
+            if (external != null && (await file.GetBasicPropertiesAsync()).Size > 160L * 1024 * 1024)
                 throw new InvalidDataException();
-            return (record.GetNamedString("markdown", ""), record.GetNamedString("canvas", ""));
+            if (external != null && forEditing)
+                await external.TrackAsync(file.Name, file);
+            return ParseRecord(await FileIO.ReadTextAsync(file));
         }
 
-        internal async Task WriteAsync(WorkspaceProject project, string markdown, string canvas)
+        internal static (string Markdown, string Canvas) ParseRecord(string json)
         {
-            var record = new JsonObject
+            var record = JsonObject.Parse(json);
+            if (record.GetNamedNumber("version", 0) != CreativeVersion)
+                throw new InvalidDataException();
+            if (!record.ContainsKey("markdown") && !record.ContainsKey("canvas"))
+                throw new InvalidDataException();
+            return (record.ContainsKey("markdown") ? record.GetNamedString("markdown") : "",
+                record.ContainsKey("canvas") ? record.GetNamedString("canvas") : "");
+        }
+
+        internal static string SerializeRecord(string markdown, string canvas)
+        {
+            return new JsonObject
             {
                 ["version"] = JsonValue.CreateNumberValue(CreativeVersion),
                 ["markdown"] = JsonValue.CreateStringValue(markdown ?? ""),
                 ["canvas"] = JsonValue.CreateStringValue(canvas ?? "")
-            };
-            var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(FolderName, CreationCollisionOption.OpenIfExists);
-            var staging = await folder.CreateFileAsync(project.Id + ".tmp", CreationCollisionOption.ReplaceExisting);
-            await FileIO.WriteTextAsync(staging, record.Stringify());
-            await staging.RenameAsync(project.Id + ".json", NameCollisionOption.ReplaceExisting);
+            }.Stringify();
+        }
+
+        internal async Task WriteAsync(WorkspaceProject project, string markdown, string canvas)
+        {
+            var folder = await WorkspaceStorage.Root.CreateFolderAsync(FolderName, CreationCollisionOption.OpenIfExists);
+            await WorkspaceStorage.WriteJsonAsync(folder, project.Id + ".json", SerializeRecord(markdown, canvas));
         }
 
         internal async Task RemoveAsync(WorkspaceProject project)
         {
-            var folder = await ApplicationData.Current.LocalFolder.TryGetItemAsync(FolderName) as StorageFolder;
+            var external = WorkspaceStorage.Current;
+            var folder = await WorkspaceStorage.Root.TryGetItemAsync(FolderName) as StorageFolder;
             var file = folder == null ? null : await folder.TryGetItemAsync(project.Id + ".json") as StorageFile;
-            if (file != null)
-                await file.DeleteAsync();
-            Index.Values.Remove(project.Id);
+            if (external != null)
+                await external.UpdateAsync(remove: project.Id);
+            try
+            {
+                if (file != null)
+                    await file.DeleteAsync();
+            }
+            catch
+            {
+                if (external != null)
+                    await external.UpdateAsync(new[] { project });
+                throw;
+            }
+            if (external == null)
+                Unindex(project);
             try
             {
                 var thumbnail = await GetPreviewAsync(project);
@@ -167,14 +230,19 @@ namespace JohnnyboardPdf
             }
         }
 
+        // A PDF preview contains the original document's first page and stays local.
+        private static StorageFolder PreviewRoot(WorkspaceProject project) =>
+            project.Pdf == null ? WorkspaceStorage.Root : ApplicationData.Current.LocalFolder;
+
         internal async Task<StorageFile> GetPreviewAsync(WorkspaceProject project)
         {
-            var folder = await ApplicationData.Current.LocalFolder.TryGetItemAsync(PreviewFolderName) as StorageFolder;
+            var root = PreviewRoot(project);
+            var folder = await root.TryGetItemAsync(PreviewFolderName) as StorageFolder;
             var preview = folder == null ? null : await folder.TryGetItemAsync(PreviewName(project) + ".png") as StorageFile;
             if (preview == null || project.Kind != WorkspaceKind.Notebook)
                 return preview;
 
-            var projects = await ApplicationData.Current.LocalFolder.TryGetItemAsync(FolderName) as StorageFolder;
+            var projects = await root.TryGetItemAsync(FolderName) as StorageFolder;
             var canvas = projects == null ? null : await projects.TryGetItemAsync(project.Id + ".json") as StorageFile;
             if (canvas != null && (await canvas.GetBasicPropertiesAsync()).DateModified >
                 (await preview.GetBasicPropertiesAsync()).DateModified)
@@ -184,7 +252,7 @@ namespace JohnnyboardPdf
 
         internal async Task<StorageFile> CreatePreviewAsync(WorkspaceProject project)
         {
-            var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(PreviewFolderName, CreationCollisionOption.OpenIfExists);
+            var folder = await PreviewRoot(project).CreateFolderAsync(PreviewFolderName, CreationCollisionOption.OpenIfExists);
             return await folder.CreateFileAsync(PreviewName(project) + ".tmp", CreationCollisionOption.GenerateUniqueName);
         }
 

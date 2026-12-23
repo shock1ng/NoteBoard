@@ -10,6 +10,35 @@ namespace JohnnyboardPdf
 {
     public sealed partial class MainPage
     {
+        private Task storageStartup;
+
+        internal Task PrepareStorageAsync() => storageStartup ?? (storageStartup = WorkspaceStorage.HasSelection
+            ? RunActionAsync(RestoreStorageAsync, "无法打开数据文件夹") : Task.CompletedTask);
+
+        private async Task RestoreStorageAsync()
+        {
+            while (true)
+            {
+                try
+                {
+                    await WorkspaceStorage.RestoreAsync();
+                    break;
+                }
+                catch (Exception)
+                {
+                    var result = await new ContentDialog
+                    {
+                        XamlRoot = XamlRoot, RequestedTheme = RequestedTheme, Title = "暂时无法打开数据文件夹",
+                        Content = "请检查磁盘连接、云盘同步和文件夹权限。也可以本次使用默认资料库，在设置中重新选择文件夹。原目录不会被覆盖。",
+                        PrimaryButtonText = "重试", CloseButtonText = "本次使用本机"
+                    }.ShowAsync();
+                    if (result != ContentDialogResult.Primary)
+                        break;
+                }
+            }
+            RefreshProjects();
+        }
+
         private async void SettingsButton_Click(object sender, RoutedEventArgs e)
         {
             if (settingsOpen)
@@ -23,13 +52,13 @@ namespace JohnnyboardPdf
                 var accent = (SolidColorBrush)Resources["AccentBrush"];
                 var panel = new WorkspaceSettingsPanel();
                 panel.Configure(continuousMode, preloadPages, WorkspaceTheme.CurrentId, InkDock.Edge,
-                    startupMode as string, rule.Color, accent.Color);
+                    startupMode as string, rule.Color, accent.Color, autoSave);
                 var dialog = new ContentDialog
                 {
                     Title = "设置",
                     Content = panel,
-                    Width = Math.Min(420, Math.Max(360, ActualWidth - 86)),
-                    MaxHeight = Math.Min(580, Math.Max(280, ActualHeight - 120)),
+                    Width = Math.Min(420, Math.Max(280, ActualWidth - 32)),
+                    MaxHeight = Math.Min(710, Math.Max(280, ActualHeight - 64)),
                     // The popup host pins the dialog control to the top edge;
                     // CenterSettingsDialog adds a top margin to center it.
                     VerticalAlignment = VerticalAlignment.Top,
@@ -56,10 +85,11 @@ namespace JohnnyboardPdf
 
                 await RunActionAsync(async () =>
                 {
+                    if (panel.LocationChanged && !await ChangeLocationAsync(panel.SelectedFolder))
+                        return;
                     bool modeChanged = continuousMode != panel.Continuous;
                     bool preloadChanged = preloadPages != panel.PreloadPages;
-                    if (modeChanged && showingPdf && session != null)
-                        await SaveAllPageInkAsync();
+                    await SetAutoSaveAsync(panel.AutoSave);
 
                     continuousMode = panel.Continuous;
                     preloadPages = panel.PreloadPages;
@@ -88,6 +118,109 @@ namespace JohnnyboardPdf
             {
                 settingsOpen = false;
             }
+        }
+
+        private async Task<bool> ChangeLocationAsync(StorageFolder selected)
+        {
+            StorageFolder existing = null;
+            string title, description, command;
+            if (selected == null)
+            {
+                title = "恢复默认保存位置？";
+                description = "将打开原来的本机资料库。自定义文件夹中的项目和批注会保留，不会合并到本机。";
+                command = "恢复默认";
+            }
+            else
+            {
+                existing = await WorkspaceStorage.FindLibraryAsync(selected);
+                if (existing != null && WorkspaceStorage.Current != null && existing.IsEqual(WorkspaceStorage.Root))
+                    return true;
+                if (existing == null)
+                {
+                    title = "复制到新的保存位置？";
+                    description = "将在下方目录新建 NoteBoardData 文件夹，复制笔记本、画板和 PDF 批注，之后在新目录中保存。原资料库会保留，PDF 原文件不会复制。\n\n" +
+                        WorkspaceStorage.DisplayPath(selected);
+                    command = "复制并切换";
+                }
+                else
+                {
+                    title = "打开已有资料库？";
+                    description = "将从以下文件夹读取和保存项目。当前资料库会保留，两边的数据不会自动合并。\n\n" +
+                        WorkspaceStorage.DisplayPath(existing);
+                    command = "打开资料库";
+                }
+            }
+
+            if (await new ContentDialog
+            {
+                XamlRoot = XamlRoot, RequestedTheme = RequestedTheme, Title = title,
+                Content = new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap },
+                PrimaryButtonText = command, CloseButtonText = "取消"
+            }.ShowAsync() != ContentDialogResult.Primary || !await SaveBeforeBackupAsync())
+                return false;
+
+            StatusText.Text = "正在切换数据保存位置…";
+            await SwitchStorageAsync(selected, existing);
+            return true;
+        }
+
+        private async Task SwitchStorageAsync(StorageFolder selected, StorageFolder existing)
+        {
+            await creativeSaveGate.WaitAsync();
+            try
+            {
+                await InkStore.StorageGate.WaitAsync();
+                try
+                {
+                    if (HasUnsavedChanges)
+                        throw new WorkspaceActionException("当前仍有未保存的更改，请先保存再切换。");
+                    WorkspaceStorage next = null;
+                    if (selected != null)
+                    {
+                        if (existing == null)
+                            next = await WorkspaceStorage.CopyToAsync(selected, creativeLibrary, projects);
+                        else
+                        {
+                            try { next = await WorkspaceStorage.OpenAsync(existing); }
+                            catch (Exception)
+                            {
+                                throw new WorkspaceActionException("无法读取已有资料库。请确认文件完整、云盘已同步，并选择包含 NoteBoard.json 的文件夹。");
+                            }
+                            await next.CheckWritableAsync();
+                        }
+                    }
+                    WorkspaceStorage.Select(next);
+                }
+                finally
+                {
+                    InkStore.StorageGate.Release();
+                }
+            }
+            finally
+            {
+                creativeSaveGate.Release();
+            }
+
+            // Drop all page and preview caches before opening the new library.
+            previewGeneration++;
+            renderRevision++;
+            renderTimer.Stop();
+            saveTimer.Stop();
+            resumeTimer.Stop();
+            pageViews.Clear();
+            detachedPages.Clear();
+            ContinuousLayout.Configure(1, ReferenceWidth, ReferenceWidth);
+            foreach (var document in recentSessions)
+                document.ReleasePreview();
+            recentSessions.Clear();
+            session = null;
+            activeProject = null;
+            showingPdf = false;
+            ProjectFilter.Text = "";
+            ProjectList.ItemsSource = null;
+            ApplicationData.Current.LocalSettings.Values.Remove(LastWorkspaceSetting);
+            ShowHome();
+            StatusText.Text = selected == null ? "已恢复默认保存位置。" : "保存位置：" + WorkspaceStorage.DisplayPath(WorkspaceStorage.Root);
         }
 
         private void Theme_Click(object sender, RoutedEventArgs e)

@@ -28,7 +28,8 @@ namespace JohnnyboardPdf
             Func<uint, Task<IReadOnlyList<InkStroke>>> loadStrokesAsync,
             IProgress<int> progress = null,
             CancellationToken cancellationToken = default(CancellationToken),
-            double rasterizationScale = 1.0)
+            double rasterizationScale = 1.0,
+            Func<uint, InMemoryRandomAccessStream, Task> renderTextAsync = null)
         {
             if (document == null) throw new ArgumentNullException(nameof(document));
             if (output == null) throw new ArgumentNullException(nameof(output));
@@ -78,6 +79,8 @@ namespace JohnnyboardPdf
                         IsIgnoringHighContrast = true
                     }).AsTask(cancellationToken);
 
+                    if (renderTextAsync != null)
+                        await renderTextAsync((uint)index, bitmap);
                     bitmap.Seek(0);
                     var decoder = await BitmapDecoder.CreateAsync(BitmapDecoder.JpegDecoderId, bitmap).AsTask(cancellationToken);
                     bitmap.Seek(0);

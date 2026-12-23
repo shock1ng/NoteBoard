@@ -1,5 +1,7 @@
 using System;
 using System.Globalization;
+using Windows.Storage;
+using Windows.Storage.Pickers;
 using Windows.UI;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -19,6 +21,9 @@ namespace JohnnyboardPdf
         }
 
         internal bool Continuous => ReadingMode.IsOn;
+        internal bool AutoSave => AutoSaveSwitch.IsOn;
+        internal StorageFolder SelectedFolder { get; private set; }
+        internal bool LocationChanged { get; private set; }
         internal int PreloadPages { get; private set; }
         internal string StartupMode => StartupChoice.SelectedIndex == 1 ? "resume" : "home";
         internal string ThemeId => LightChoice.IsChecked == true ? "light" :
@@ -27,7 +32,7 @@ namespace JohnnyboardPdf
             out InkDockEdge edge) ? edge : InkDockEdge.Left;
 
         internal void Configure(bool continuous, int preload, string theme, InkDockEdge dock, string startupMode,
-            Color rule, Color accent)
+            Color rule, Color accent, bool autoSave)
         {
             RequestedTheme = theme == "light" ? ElementTheme.Light : ElementTheme.Dark;
 
@@ -79,6 +84,10 @@ namespace JohnnyboardPdf
 
             PreloadPages = Math.Max(MinimumPreload, Math.Min(MaximumPreload, preload));
             ReadingMode.IsOn = continuous;
+            AutoSaveSwitch.IsOn = autoSave;
+            SelectedFolder = WorkspaceStorage.Current?.Folder;
+            LocationChanged = false;
+            UpdateLocation();
             (theme == "light" ? LightChoice : theme == "graphite" ? GraphiteChoice : NavyChoice).IsChecked = true;
             DockPosition.SelectedIndex = (int)dock;
             StartupChoice.SelectedIndex = startupMode == "resume" ? 1 : 0;
@@ -87,6 +96,59 @@ namespace JohnnyboardPdf
 
         private void SetBrush(string key, Color color) =>
             ((SolidColorBrush)Resources[key]).Color = color;
+
+        private void UpdateLocation()
+        {
+            var folder = SelectedFolder ?? ApplicationData.Current.LocalFolder;
+            string path = WorkspaceStorage.DisplayPath(folder);
+            bool offline = SelectedFolder == null && !LocationChanged && WorkspaceStorage.HasSelection;
+            string label = path;
+            if (path.Length > 40 && path.IndexOf('\\') >= 0)
+            {
+                int first = path.IndexOf('\\'), last = path.IndexOf('\\', path.Length - 36);
+                label = path.Substring(0, first + 1) + "…" +
+                    (last > first ? path.Substring(last) : path.Substring(path.Length - 32));
+            }
+            LocationLabel.Text = offline ? "本机（外部目录未连接）" : SelectedFolder == null ? "本机应用数据（默认）" : label;
+            ToolTipService.SetToolTip(LocationLabel, path);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetName(LocationLabel, path);
+            ResetLocation.Visibility = SelectedFolder != null || offline ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private async void ChooseLocation_Click(object sender, RoutedEventArgs e)
+        {
+            ChooseLocation.IsEnabled = false;
+            try
+            {
+                var picker = new FolderPicker
+                {
+                    SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                    SettingsIdentifier = "NoteBoardData", CommitButtonText = "选择文件夹"
+                };
+                picker.FileTypeFilter.Add("*");
+                var folder = await picker.PickSingleFolderAsync();
+                if (folder == null)
+                    return;
+                SelectedFolder = folder;
+                LocationChanged = true;
+                UpdateLocation();
+            }
+            catch (Exception)
+            {
+                LocationLabel.Text = "无法选择文件夹，请重试";
+            }
+            finally
+            {
+                ChooseLocation.IsEnabled = true;
+            }
+        }
+
+        private void ResetLocation_Click(object sender, RoutedEventArgs e)
+        {
+            SelectedFolder = null;
+            LocationChanged = WorkspaceStorage.Current != null || WorkspaceStorage.HasSelection;
+            UpdateLocation();
+        }
 
         private void ReadingMode_Toggled(object sender, RoutedEventArgs e) => UpdatePreload();
 

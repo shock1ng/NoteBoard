@@ -134,7 +134,7 @@ namespace JohnnyboardPdf
             }
         }
 
-        private static async Task<string> GetFileKeyAsync(StorageFile file, CancellationToken token)
+        internal static async Task<string> GetFileKeyAsync(StorageFile file, CancellationToken token)
         {
             var hash = HashAlgorithmProvider.OpenAlgorithm(HashAlgorithmNames.Sha256).CreateHash();
             using (var stream = await file.OpenSequentialReadAsync())

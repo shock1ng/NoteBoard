@@ -14,17 +14,22 @@ namespace JohnnyboardPdf
 {
     internal sealed class InkStore
     {
-        private const string FolderName = "Annotations";
+        internal const string FolderName = "Annotations";
         private const int HistoryLimit = 32;
 
-        private static readonly SemaphoreSlim storageGate = new SemaphoreSlim(1);
+        internal static readonly SemaphoreSlim StorageGate = new SemaphoreSlim(1);
 
         private readonly InkStrokeContainer container;
-        private readonly List<InkStroke[]> undo = new List<InkStroke[]>();
-        private readonly List<InkStroke[]> redo = new List<InkStroke[]>();
+        private sealed class Snapshot
+        {
+            internal InkStroke[] Strokes;
+            internal PdfTextNote[] Notes;
+        }
+        private readonly List<Snapshot> undo = new List<Snapshot>();
+        private readonly List<Snapshot> redo = new List<Snapshot>();
         private Dictionary<uint, InkStroke> storedStrokes = new Dictionary<uint, InkStroke>();
-        private InkStroke[] current = Array.Empty<InkStroke>();
-        private InkStroke[] saved = Array.Empty<InkStroke>();
+        private Snapshot current = new Snapshot { Strokes = Array.Empty<InkStroke>(), Notes = Array.Empty<PdfTextNote>() };
+        private Snapshot saved;
         private string activeDocument;
         private uint activePage;
         private bool restoring;
@@ -32,6 +37,7 @@ namespace JohnnyboardPdf
         public InkStore(InkPresenter presenter)
         {
             container = presenter.StrokeContainer;
+            saved = current;
             presenter.StrokesCollected += (sender, args) => Record();
             presenter.StrokesErased += (sender, args) => Record();
         }
@@ -40,7 +46,32 @@ namespace JohnnyboardPdf
 
         public bool CanUndo => undo.Count > 0;
         public bool CanRedo => redo.Count > 0;
-        public bool IsDirty => !ReferenceEquals(current, saved);
+        public bool IsDirty => current.Strokes != saved.Strokes || current.Notes != saved.Notes;
+        internal PdfTextNote[] Notes => current.Notes;
+        internal IReadOnlyList<InkStroke> Strokes => current.Strokes;
+
+        internal void EditNote(PdfTextNote original, PdfTextNote replacement)
+        {
+            var notes = current.Notes.ToList();
+            if (original != null)
+            {
+                int index = notes.IndexOf(original);
+                if (index < 0)
+                    return;
+                if (replacement == null)
+                    notes.RemoveAt(index);
+                else
+                    notes[index] = replacement;
+            }
+            else if (replacement != null && notes.Count < PdfTextNote.MaxNotes)
+                notes.Add(replacement);
+            else
+                return;
+            Push(undo, current);
+            redo.Clear();
+            current = new Snapshot { Strokes = current.Strokes, Notes = notes.ToArray() };
+            NotifyChanged();
+        }
 
         public void AddStroke(InkStroke stroke)
         {
@@ -77,45 +108,45 @@ namespace JohnnyboardPdf
 
         public void Clear()
         {
-            if (current.Length == 0)
+            if (current.Strokes.Length == 0 && Notes.Length == 0)
             {
                 return;
             }
 
             Push(undo, current);
             redo.Clear();
-            Restore(Array.Empty<InkStroke>());
+            Restore(new Snapshot { Strokes = Array.Empty<InkStroke>(), Notes = Array.Empty<PdfTextNote>() });
             NotifyChanged();
         }
 
         public void Reset()
         {
-            SetPage(null, 0, Array.Empty<InkStroke>());
+            SetPage(null, 0, Array.Empty<InkStroke>(), Array.Empty<PdfTextNote>());
             NotifyChanged();
         }
 
-        public void ActivatePage(string documentKey, uint pageIndex, IReadOnlyList<InkStroke> strokes)
+        public void ActivatePage(string documentKey, uint pageIndex, IReadOnlyList<InkStroke> strokes, PdfTextNote[] notes)
         {
-            SetPage(documentKey, pageIndex, strokes as InkStroke[] ?? strokes.ToArray());
+            SetPage(documentKey, pageIndex, strokes as InkStroke[] ?? strokes.ToArray(), notes);
             NotifyChanged();
         }
 
-        public async Task<IReadOnlyList<InkStroke>> ReadStrokesAsync(string documentKey, uint pageIndex)
+        public async Task<IReadOnlyList<InkStroke>> ReadStrokesAsync(string documentKey, uint pageIndex, bool forEditing = false)
         {
-            await storageGate.WaitAsync();
+            await StorageGate.WaitAsync();
             try
             {
-                return await ReadPageAsync(documentKey, pageIndex);
+                return await ReadPageAsync(documentKey, pageIndex, forEditing);
             }
             finally
             {
-                storageGate.Release();
+                StorageGate.Release();
             }
         }
 
         public async Task SaveAsync()
         {
-            await storageGate.WaitAsync();
+            await StorageGate.WaitAsync();
             try
             {
                 if (activeDocument == null || !IsDirty)
@@ -126,7 +157,16 @@ namespace JohnnyboardPdf
                 string documentKey = activeDocument;
                 uint page = activePage;
                 var snapshot = current;
-                await WritePageAsync(documentKey, page, snapshot);
+                if (snapshot.Strokes != saved.Strokes)
+                {
+                    await WritePageAsync(documentKey, page, snapshot.Strokes);
+                    if (activeDocument != documentKey || activePage != page)
+                        return;
+                    // If text persistence fails, the next save must still reflect the ink already written.
+                    saved = new Snapshot { Strokes = snapshot.Strokes, Notes = saved.Notes };
+                }
+                if (snapshot.Notes != saved.Notes)
+                    await WriteTextAsync(documentKey, page, snapshot.Notes);
                 if (activeDocument == documentKey && activePage == page)
                 {
                     saved = snapshot;
@@ -134,7 +174,7 @@ namespace JohnnyboardPdf
             }
             finally
             {
-                storageGate.Release();
+                StorageGate.Release();
             }
 
             NotifyChanged();
@@ -142,77 +182,71 @@ namespace JohnnyboardPdf
 
         public static async Task<int> WriteBackupAsync(Stream output, string documentKey, string documentName, uint pageCount)
         {
-            await storageGate.WaitAsync();
+            await StorageGate.WaitAsync();
             try
             {
-                var folder = await ApplicationData.Current.LocalFolder.TryGetItemAsync(FolderName) as StorageFolder;
+                var folder = await WorkspaceStorage.Root.TryGetItemAsync(FolderName) as StorageFolder;
                 return await WriteArchiveAsync(output, folder, documentKey, documentName, pageCount);
             }
             finally
             {
-                storageGate.Release();
+                StorageGate.Release();
             }
         }
 
         internal static async Task<int> WriteArchiveAsync(Stream output, StorageFolder folder, string documentKey,
             string documentName, uint pageCount)
         {
-            var pages = new SortedDictionary<uint, StorageFile>();
-            if (folder != null)
-            {
-                var prefix = documentKey + "-";
-                foreach (var file in await folder.GetFilesAsync())
-                {
-                    var name = file.Name;
-                    if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
-                        !name.EndsWith(".isf", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    var indexText = name.Substring(prefix.Length, name.Length - prefix.Length - ".isf".Length);
-                    if (uint.TryParse(indexText, NumberStyles.None, CultureInfo.InvariantCulture, out uint index) &&
-                        index < pageCount && string.Equals(name, GetFileName(documentKey, index), StringComparison.OrdinalIgnoreCase))
-                    {
-                        pages.Add(index, file);
-                    }
-                }
-            }
-
-            var pageNumbers = new JsonArray();
             using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
             {
-                foreach (var page in pages)
-                {
-                    uint number = page.Key + 1;
-                    var entry = archive.CreateEntry("pages/" + number.ToString(CultureInfo.InvariantCulture) + ".isf",
-                        CompressionLevel.Fastest);
-                    // Keep each ISF byte-for-byte intact, including pressure, highlighter, and shape ink.
-                    using (var input = (await page.Value.OpenReadAsync()).AsStreamForRead())
-                    using (var entryStream = entry.Open())
-                    {
-                        await input.CopyToAsync(entryStream);
-                    }
-                    pageNumbers.Add(JsonValue.CreateNumberValue(number));
-                }
-
-                var manifest = new JsonObject
-                {
-                    { "format", JsonValue.CreateStringValue("JohnnyboardPdf.InkBackup") },
-                    { "version", JsonValue.CreateNumberValue(1) },
-                    { "sourcePdfName", JsonValue.CreateStringValue(documentName) },
-                    { "sourcePdfSha256", JsonValue.CreateStringValue(documentKey) },
-                    { "pageCount", JsonValue.CreateNumberValue(pageCount) },
-                    { "annotatedPages", pageNumbers }
-                };
-                var metadata = archive.CreateEntry("manifest.json");
-                using (var writer = new StreamWriter(metadata.Open()))
-                {
+                var files = folder == null ? Array.Empty<StorageFile>() : await folder.GetFilesAsync();
+                var manifest = await WriteDocumentAsync(archive, "", files, documentKey, documentName, pageCount);
+                manifest["format"] = JsonValue.CreateStringValue("JohnnyboardPdf.InkBackup");
+                manifest["version"] = JsonValue.CreateNumberValue(1);
+                using (var writer = new StreamWriter(archive.CreateEntry("manifest.json").Open()))
                     await writer.WriteAsync(manifest.Stringify());
-                }
+                return manifest.GetNamedArray("annotatedPages").Concat(manifest.GetNamedArray("textPages"))
+                    .Select(n => n.GetNumber()).Distinct().Count();
             }
+        }
 
-            return pages.Count;
+        internal static bool TryParseFile(string name, out uint index)
+        {
+            index = 0;
+            string ext = Path.GetExtension(name);
+            if (name.Length <= 65 + ext.Length || name[64] != '-' || (ext != ".isf" && ext != ".json"))
+                return false;
+            string number = name.Substring(65, name.Length - 65 - ext.Length);
+            return name.Take(64).All(Uri.IsHexDigit) &&
+                uint.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out index) &&
+                number == index.ToString(CultureInfo.InvariantCulture);
+        }
+
+        internal static async Task<JsonObject> WriteDocumentAsync(ZipArchive archive, string prefix,
+            IEnumerable<StorageFile> files, string key, string name, uint pageCount)
+        {
+            var ink = new JsonArray();
+            var text = new JsonArray();
+            foreach (var file in files.OrderBy(f => f.Name, StringComparer.Ordinal))
+            {
+                if (!file.Name.StartsWith(key + "-", StringComparison.OrdinalIgnoreCase) ||
+                    !TryParseFile(file.Name, out var index) || index >= pageCount)
+                    continue;
+                string suffix = file.FileType;
+                var entry = archive.CreateEntry(prefix + "pages/" + (index + 1).ToString(CultureInfo.InvariantCulture)
+                    + suffix, CompressionLevel.Fastest);
+                using (var input = (await file.OpenReadAsync()).AsStreamForRead())
+                using (var output = entry.Open())
+                    await input.CopyToAsync(output);
+                (suffix == ".isf" ? ink : text).Add(JsonValue.CreateNumberValue(index + 1));
+            }
+            return new JsonObject
+            {
+                ["sourcePdfName"] = JsonValue.CreateStringValue(name),
+                ["sourcePdfSha256"] = JsonValue.CreateStringValue(key),
+                ["pageCount"] = JsonValue.CreateNumberValue(pageCount),
+                ["annotatedPages"] = ink, ["textPages"] = text
+            };
         }
 
         private void Record()
@@ -238,7 +272,7 @@ namespace JohnnyboardPdf
                 updated.Add(stroke.Id, copy);
             }
 
-            if (current.SequenceEqual(snapshot))
+            if (current.Strokes.SequenceEqual(snapshot))
             {
                 return;
             }
@@ -246,13 +280,18 @@ namespace JohnnyboardPdf
             Push(undo, current);
             redo.Clear();
             storedStrokes = updated;
-            current = snapshot;
+            current = new Snapshot { Strokes = snapshot, Notes = current.Notes };
             NotifyChanged();
         }
 
-        private void Restore(InkStroke[] snapshot)
+        private void Restore(Snapshot snapshot)
         {
-            var clones = snapshot.Select(stroke => stroke.Clone()).ToArray();
+            if (current.Strokes == snapshot.Strokes)
+            {
+                current = snapshot;
+                return;
+            }
+            var clones = snapshot.Strokes.Select(stroke => stroke.Clone()).ToArray();
             var map = new Dictionary<uint, InkStroke>(clones.Length);
             restoring = true;
             try
@@ -265,7 +304,7 @@ namespace JohnnyboardPdf
 
                 for (int i = 0; i < clones.Length; i++)
                 {
-                    map.Add(clones[i].Id, snapshot[i]);
+                    map.Add(clones[i].Id, snapshot.Strokes[i]);
                 }
 
                 storedStrokes = map;
@@ -277,9 +316,9 @@ namespace JohnnyboardPdf
             }
         }
 
-        private void SetPage(string documentKey, uint pageIndex, InkStroke[] strokes)
+        private void SetPage(string documentKey, uint pageIndex, InkStroke[] strokes, PdfTextNote[] notes)
         {
-            Restore(strokes);
+            Restore(new Snapshot { Strokes = strokes, Notes = notes });
             activeDocument = documentKey;
             activePage = pageIndex;
             saved = current;
@@ -293,16 +332,44 @@ namespace JohnnyboardPdf
             return documentKey + "-" + pageIndex.ToString(CultureInfo.InvariantCulture) + ".isf";
         }
 
-        private static async Task<InkStroke[]> ReadPageAsync(string documentKey, uint pageIndex)
+        internal static async Task<PdfTextNote[]> ReadTextAsync(string key, uint page, bool forEditing = false)
         {
-            var root = ApplicationData.Current.LocalFolder;
-            var folder = await root.TryGetItemAsync(FolderName) as StorageFolder;
-            if (folder == null)
+            await StorageGate.WaitAsync();
+            try
             {
-                return Array.Empty<InkStroke>();
+                var folder = await WorkspaceStorage.Root.TryGetItemAsync(FolderName) as StorageFolder;
+                var name = Path.ChangeExtension(GetFileName(key, page), ".json");
+                var file = folder == null ? null : await folder.TryGetItemAsync(name) as StorageFile;
+                if (forEditing && WorkspaceStorage.Current != null)
+                    await WorkspaceStorage.Current.TrackAsync(name, file);
+                return file == null ? Array.Empty<PdfTextNote>() : PdfTextNote.Parse(await FileIO.ReadTextAsync(file));
             }
+            finally
+            {
+                StorageGate.Release();
+            }
+        }
 
-            var file = await folder.TryGetItemAsync(GetFileName(documentKey, pageIndex)) as StorageFile;
+        private static async Task WriteTextAsync(string key, uint page, PdfTextNote[] notes)
+        {
+            var folder = await WorkspaceStorage.Root.CreateFolderAsync(FolderName, CreationCollisionOption.OpenIfExists);
+            var name = Path.ChangeExtension(GetFileName(key, page), ".json");
+            if (notes.Length == 0)
+            {
+                await WorkspaceStorage.ReplaceContentAsync(folder, name, null);
+                return;
+            }
+            await WorkspaceStorage.WriteJsonAsync(folder, name, PdfTextNote.Serialize(notes));
+        }
+
+        private static async Task<InkStroke[]> ReadPageAsync(string documentKey, uint pageIndex, bool forEditing)
+        {
+            var root = WorkspaceStorage.Root;
+            var folder = await root.TryGetItemAsync(FolderName) as StorageFolder;
+            string name = GetFileName(documentKey, pageIndex);
+            var file = folder == null ? null : await folder.TryGetItemAsync(name) as StorageFile;
+            if (forEditing && WorkspaceStorage.Current != null)
+                await WorkspaceStorage.Current.TrackAsync(name, file);
             if (file == null)
             {
                 return Array.Empty<InkStroke>();
@@ -319,40 +386,39 @@ namespace JohnnyboardPdf
 
         private static async Task WritePageAsync(string documentKey, uint pageIndex, InkStroke[] strokes)
         {
-            var root = ApplicationData.Current.LocalFolder;
+            var root = WorkspaceStorage.Root;
             var name = GetFileName(documentKey, pageIndex);
             if (strokes.Length == 0)
             {
                 var existingFolder = await root.TryGetItemAsync(FolderName) as StorageFolder;
                 if (existingFolder != null)
-                {
-                    var existingFile = await existingFolder.TryGetItemAsync(name) as StorageFile;
-                    if (existingFile != null)
-                    {
-                        await existingFile.DeleteAsync();
-                    }
-                }
+                    await WorkspaceStorage.ReplaceContentAsync(existingFolder, name, null);
 
                 return;
             }
 
             var folder = await root.CreateFolderAsync(FolderName, CreationCollisionOption.OpenIfExists);
-            var file = await folder.CreateFileAsync(name + ".tmp", CreationCollisionOption.ReplaceExisting);
+            var file = await folder.CreateFileAsync(Guid.NewGuid().ToString("N") + ".tmp", CreationCollisionOption.FailIfExists);
             var copy = new InkStrokeContainer();
             copy.AddStrokes(strokes.Select(stroke => stroke.Clone()).ToArray());
-            using (var stream = await file.OpenAsync(FileAccessMode.ReadWrite))
+            try
             {
-                var bytes = await copy.SaveAsync(stream, InkPersistenceFormat.Isf);
-                if (bytes == 0 || !await stream.FlushAsync())
+                using (var stream = await file.OpenAsync(FileAccessMode.ReadWrite))
                 {
-                    throw new IOException("无法写入批注笔迹。");
+                    var bytes = await copy.SaveAsync(stream, InkPersistenceFormat.Isf);
+                    if (bytes == 0 || !await stream.FlushAsync())
+                        throw new IOException("无法写入批注笔迹。");
                 }
+                await WorkspaceStorage.ReplaceContentAsync(folder, name, file);
             }
-
-            await file.RenameAsync(name, NameCollisionOption.ReplaceExisting);
+            catch
+            {
+                await WorkspaceStorage.CleanStagingAsync(file);
+                throw;
+            }
         }
 
-        private static void Push(List<InkStroke[]> stack, InkStroke[] value)
+        private static void Push(List<Snapshot> stack, Snapshot value)
         {
             if (stack.Count == HistoryLimit)
             {
@@ -362,7 +428,7 @@ namespace JohnnyboardPdf
             stack.Add(value);
         }
 
-        private static InkStroke[] Pop(List<InkStroke[]> stack)
+        private static Snapshot Pop(List<Snapshot> stack)
         {
             int index = stack.Count - 1;
             var value = stack[index];

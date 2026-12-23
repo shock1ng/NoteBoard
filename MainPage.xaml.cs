@@ -39,7 +39,7 @@ namespace JohnnyboardPdf
         private const string OpenPdfError = "无法打开 PDF";
         private const string ChangePageError = "无法切换页面";
         private const string LoadingNotes = "正在加载批注…";
-        private const string NotesSaved = "批注已保存到此设备。";
+        private static string NotesSaved => WorkspaceStorage.Current == null ? "批注已保存到此设备。" : "批注已保存到自定义文件夹。";
         private const string SaveNotesError = "无法保存批注。";
         private const double DockMargin = 10;
         // The floating dock is wider/taller than its compact button rail.
@@ -89,6 +89,8 @@ namespace JohnnyboardPdf
             };
             InitializeInkPresetTypes();
             InitializeWorkspace();
+            ChromeLeft.SizeChanged += (s, e) => LayoutCreativeTools();
+            ChromeRight.SizeChanged += (s, e) => LayoutCreativeTools();
             saveTimer.Tick += SaveTimer_Tick;
             renderTimer.Tick += RenderTimer_Tick;
             var settings = ApplicationData.Current.LocalSettings.Values;
@@ -120,7 +122,8 @@ namespace JohnnyboardPdf
             layoutReady = true;
             SetProjectsLayout();
             SetDockLayout();
-            RefreshProjects();
+            if (!WorkspaceStorage.HasSelection)
+                RefreshProjects();
             InkSample.Fill = sampleBrush;
             syncingTools = false;
             ApplyInkSettings();
@@ -140,10 +143,14 @@ namespace JohnnyboardPdf
             try
             {
                 await SaveAllPageInkAsync();
-                if (session != null && !pageViews.Values.Any(page => page.Ink.IsDirty) && StatusText.Text == SaveNotesError)
+                if (session != null && !HasUnsavedChanges && StatusText.Text == SaveNotesError)
                 {
                     StatusText.Text = NotesSaved;
                 }
+            }
+            catch (WorkspaceFileChangedException conflict)
+            {
+                StatusText.Text = conflict.Message;
             }
             catch (Exception)
             {
@@ -209,6 +216,7 @@ namespace JohnnyboardPdf
             ProjectsColumn.Width = new GridLength(projectsVisible ? width : 0);
             DividerColumn.Width = new GridLength(projectsVisible ? 8 : 0);
             ProjectsPanel.Visibility = ProjectsGrip.Visibility = projectsVisible ? Visibility.Visible : Visibility.Collapsed;
+            LayoutChrome();
         }
 
         private void ViewerHost_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -235,7 +243,7 @@ namespace JohnnyboardPdf
             InkDock.VerticalAlignment = edge == InkDockEdge.Top ? VerticalAlignment.Top :
                 edge == InkDockEdge.Bottom ? VerticalAlignment.Bottom : VerticalAlignment.Center;
             InkDock.Margin = new Thickness(DockMargin);
-            InkDock.MaxWidth = Math.Max(0, ViewerHost.ActualWidth - DockMargin * 2);
+            InkDock.MaxWidth = Math.Max(0, ViewerHost.ActualWidth - (editorFullScreen ? 116 : DockMargin * 2));
             InkDock.MaxHeight = Math.Max(0, ViewerHost.ActualHeight - DockMargin * 2);
             double horizontalReservation = Math.Max(DockReservation, InkDock.ActualWidth + DockMargin * 2);
             double verticalReservation = Math.Max(DockReservation, InkDock.ActualHeight + DockMargin * 2);
@@ -246,10 +254,8 @@ namespace JohnnyboardPdf
                 edge == InkDockEdge.Bottom ? verticalReservation : 0);
             Viewer.Margin = insets;
             UpdatePdfLayoutWidth();
-            double header = editorFullScreen || CreativeHeader.Visibility != Visibility.Visible
-                ? 0 : Math.Max(CreativeHeader.MinHeight, CreativeHeader.ActualHeight);
             QuickTools.SetEdgeInsets(creativeQuickTools
-                ? new Thickness(0, header + DockReservation, 0, 0) : insets);
+                ? new Thickness(0, editorFullScreen ? DockReservation : 0, 0, 0) : insets);
         }
 
         private void ProjectsGrip_DragStarted(object sender, DragStartedEventArgs e)
@@ -319,11 +325,12 @@ namespace JohnnyboardPdf
 
         private async Task LoadDocumentAsync(StorageFile file, string token = null)
         {
-            await SaveAndPreviewCreativeAsync();
             var previous = recentSessions.FirstOrDefault(item => item.File.IsEqual(file) ||
                 (!string.IsNullOrEmpty(item.File.Path) &&
                     string.Equals(item.File.Path, file.Path, StringComparison.OrdinalIgnoreCase)));
             bool reuse = previous != null && await previous.CanReuseAsync(file);
+            if (!(reuse && previous == session && showingPdf) && !await PrepareToLeaveAsync())
+                return;
             if (reuse && previous == session)
             {
                 bool alreadyVisible = showingPdf;
@@ -334,10 +341,10 @@ namespace JohnnyboardPdf
                 return;
             }
 
-            await SaveAllPageInkAsync();
             var document = reuse ? previous : await PdfDocumentSession.OpenAsync(file);
             try
             {
+                await MatchImportedPdfAsync(document);
                 await ShowPageAsync(document, document.LastPage, true, true);
             }
             catch
@@ -382,7 +389,8 @@ namespace JohnnyboardPdf
                 {
                     return;
                 }
-                await SaveAllPageInkAsync();
+                if (autoSave)
+                    await SaveAllPageInkAsync();
                 await ShowPageAsync(document, index, fitting);
             }, ChangePageError);
         }
@@ -459,8 +467,10 @@ namespace JohnnyboardPdf
             {
                 return;
             }
+            if (autoSave)
+                await SaveAllPageInkAsync();
+            var drafts = AllInkPages.Where(p => p.Ink.IsDirty).ToDictionary(p => p.Index, p => p.Ink);
             var sourceInk = inkStore;
-            await SaveAllPageInkAsync();
             var document = session;
             var picker = new FileSavePicker
             {
@@ -497,8 +507,11 @@ namespace JohnnyboardPdf
                 using (var output = stream.AsStream())
                 {
                     await AnnotatedPdfExporter.ExportAsync(document.Document, output,
-                        index => sourceInk.ReadStrokesAsync(inkKey, index), progress,
-                        cancellation.Token, RasterizationScale);
+                        index => drafts.TryGetValue(index, out var draft) ? Task.FromResult(draft.Strokes)
+                            : sourceInk.ReadStrokesAsync(inkKey, index), progress,
+                        cancellation.Token, RasterizationScale,
+                        async (index, image) => await RenderPdfTextAsync(image,
+                            drafts.TryGetValue(index, out var page) ? page.Notes : await InkStore.ReadTextAsync(inkKey, index)));
                 }
 
                 cancellation.Token.ThrowIfCancellationRequested();
@@ -545,6 +558,7 @@ namespace JohnnyboardPdf
             UpdateControls();
             try
             {
+                await pendingProjectRename;
                 await action();
             }
             catch (Exception ex)
@@ -573,7 +587,7 @@ namespace JohnnyboardPdf
 
         private static string DescribeActionError(Exception error)
         {
-            if (error is WorkspaceActionException)
+            if (error is WorkspaceActionException || error is WorkspaceConflictException || error is WorkspaceFileChangedException)
                 return error.Message;
             if (error is FileNotFoundException)
                 return "找不到该文件，请确认文件未被移动，再重新选择。";
@@ -601,7 +615,9 @@ namespace JohnnyboardPdf
                 AddProjectsButton.IsEnabled = RecentProjects.IsEnabled = NotebookHost.IsEnabled = CreativeHost.IsEnabled = !busy;
             FullScreenButton.IsEnabled = !busy && HasEditingWorkspace;
             CreativePanel.IsHitTestVisible = !busy;
-            ExportButton.IsEnabled = InkBackupButton.IsEnabled = inkEnabled;
+            ExportButton.IsEnabled = inkEnabled;
+            InkBackupButton.IsEnabled = CompactMenu.IsEnabled = AutoSaveBadge.IsEnabled = !busy;
+            SaveButton.IsEnabled = creativeEditing || inkEnabled;
             SetCreativeQuickTools(!showingPdf && creativeCanvas != null);
             bool showQuickTools = showingPdf || creativeQuickTools;
             InkDock.Visibility = showingPdf ? Visibility.Visible : Visibility.Collapsed;
@@ -625,10 +641,8 @@ namespace JohnnyboardPdf
                 CancelMark();
             }
 
-            bool toolStrip = creativeCanvas != null && !showingPdf && !editorFullScreen &&
-                CreativePanel.Visibility == Visibility.Visible;
-            creativeCanvas?.SetToolDockStrip(toolStrip);
-            ChromeBand.BorderThickness = toolStrip ? new Thickness(0) : new Thickness(0, 0, 0, 1);
+            if (creativeCanvas != null)
+                LayoutCreativeTools();
             PageNavigation.Visibility = PdfZoomControls.Visibility = showingPdf ? Visibility.Visible : Visibility.Collapsed;
             PreviousButton.IsEnabled = enabled && pageIndex > 0;
             NextButton.IsEnabled = enabled && pageIndex + 1 < session.PageCount;
@@ -676,6 +690,7 @@ namespace JohnnyboardPdf
             switch (e.Command)
             {
                 case RadialInkCommand.Pan:
+                case RadialInkCommand.Text:
                 case RadialInkCommand.Eraser:
                     SelectTool(e.Command, null);
                     break;
@@ -1008,7 +1023,12 @@ namespace JohnnyboardPdf
             }
         }
 
-        private async void SaveTimer_Tick(object sender, object e) => await SaveNotesAsync();
+        private async void SaveTimer_Tick(object sender, object e)
+        {
+            saveTimer.Stop();
+            if (autoSave)
+                await SaveNotesAsync();
+        }
 
         private void Fit_Click(object sender, RoutedEventArgs e) => FitPageMode();
 

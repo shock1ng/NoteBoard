@@ -493,7 +493,6 @@ namespace JohnnyboardPdf
             SetThemeBrush("CanvasTextBrush", light ? 0x183450 : 0xEAF1FA);
             SetThemeBrush("CanvasMutedBrush", light ? 0x53667D : 0x9EADC2);
             SetThemeBrush("CanvasAccentBrush", light ? 0x1C64D0 : 0x58A8FF);
-            SetThemeBrush("CanvasStripRuleBrush", light ? 0xD6DEE8 : graphite ? 0x394655 : 0x2B3A50);
             // Keep a light drawing surface so existing dark ink remains readable in either theme.
             SetThemeBrush("CanvasViewportBrush", whiteboard
                 ? light ? 0xFBFCFE : graphite ? 0x1A222B : 0x101B2A
@@ -864,7 +863,7 @@ namespace JohnnyboardPdf
             {
                 document.Add("sheetWidth", JsonValue.CreateNumberValue(notebookWidth));
                 document.Add("sheetHeight", JsonValue.CreateNumberValue(notebookHeight));
-                document.Add("title", JsonValue.CreateStringValue(notebookTitle));
+                document.Add("title", JsonValue.CreateStringValue(TitleBox.Text.Trim()));
                 document.Add("createdAt", JsonValue.CreateStringValue(notebookCreated.ToString("o")));
                 document.Add("notebookGrid", JsonValue.CreateNumberValue(2));
             }
@@ -1118,6 +1117,27 @@ namespace JohnnyboardPdf
                 json.Add("samples", samples);
             }
             return json;
+        }
+
+        internal static void ValidateBackup(string json)
+        {
+            if (string.IsNullOrEmpty(json))
+                return;
+            if (json.Length > MaxJsonLength || !JsonObject.TryParse(json, out var record) ||
+                Number(record, "version") != 1)
+                throw new InvalidDataException();
+            var entries = record.GetNamedArray("objects");
+            if (entries.Count > MaxObjects || record.GetNamedString("title", "").Length > 160)
+                throw new InvalidDataException();
+            int samples = 0, imageBytes = 0, images = 0;
+            foreach (var entry in entries)
+            {
+                var item = ReadObject(entry.GetObject());
+                if (item == null || (samples += item.Samples?.Count ?? 0) > MaxTotalSamples ||
+                    (item.Kind == ObjectKind.Image && (++images > MaxImageCount ||
+                        (imageBytes += item.Content.Length) > MaxImagesBase64)))
+                    throw new InvalidDataException();
+            }
         }
 
         private static DrawingObject ReadObject(JsonObject json)
@@ -1764,7 +1784,7 @@ namespace JohnnyboardPdf
         {
             viewportClip.Rect = new Rect(0, 0, e.NewSize.Width, e.NewSize.Height);
             if (!toolDockStrip)
-                ToolDock.MaxWidth = Math.Max(320, e.NewSize.Width - 24);
+                ToolDock.MaxWidth = Math.Max(0, e.NewSize.Width - 116);
             if (ready)
             {
                 UpdateView();
@@ -1775,69 +1795,39 @@ namespace JohnnyboardPdf
 
         private bool toolDockStrip;
 
-        // The dock never leaves this control's namescope: windowed mode seats it
-        // in the top strip row, fullscreen floats it over the canvas body.
-        // Reparenting named elements across UserControls throws in WinRT interop.
-        internal void SetToolDockStrip(bool strip)
+        internal FrameworkElement PreviewTarget => CanvasBody;
+
+        // Keep all named tools in one visual tree, even in full screen.
+        internal void SetToolDockStrip(bool strip, double sidebar, double left, double right, double width)
         {
+            CanvasBody.Margin = new Thickness(sidebar, 0, 0, 0);
+            ToolDock.Margin = strip ? new Thickness(left, 0, right, 0) : new Thickness(12, 10, 12, 0);
+            double available = width - (strip ? left + right : 134);
+            bool compact = available < 660;
+            AddBrushButton.Width = compact ? (available < 85 ? 30 : 40) : 108;
+            AddBrushLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            double remaining = available - AddBrushButton.Width - 5;
+            double used = 0;
+            foreach (FrameworkElement tile in ToolRail.Children)
+            {
+                double next = used + (used > 0 ? ToolRail.Spacing : 0) + (double.IsNaN(tile.Width) ? 40 : tile.Width);
+                if (next > remaining)
+                    break;
+                used = next;
+            }
+            ToolScroll.MaxWidth = Math.Max(40, used);
             if (toolDockStrip == strip)
                 return;
-            try
-            {
-                if (strip)
-                {
-                    CanvasBody.Children.Remove(ToolDock);
-                    ToolStrip.Child = ToolDock;
-                    ToolDock.Margin = new Thickness(10, 6, 10, 6);
-                    ToolDock.Padding = new Thickness(0, 2, 0, 2);
-                    ToolDock.HorizontalAlignment = HorizontalAlignment.Stretch;
-                    ToolDock.VerticalAlignment = VerticalAlignment.Center;
-                    ToolDock.MaxWidth = double.PositiveInfinity;
-                    ToolDock.CornerRadius = new CornerRadius(0);
-                    ToolDock.BorderThickness = new Thickness(0);
-                    ToolDock.Background = null;
-                    ToolStrip.Visibility = Visibility.Visible;
-                }
-                else
-                {
-                    ToolStrip.Child = null;
-                    ToolStrip.Visibility = Visibility.Collapsed;
-                    if (!CanvasBody.Children.Contains(ToolDock))
-                        CanvasBody.Children.Insert(0, ToolDock);
-                    ToolDock.Margin = new Thickness(12, 10, 12, 0);
-                    ToolDock.Padding = new Thickness(8, 7, 8, 8);
-                    ToolDock.HorizontalAlignment = HorizontalAlignment.Center;
-                    ToolDock.VerticalAlignment = VerticalAlignment.Top;
-                    ToolDock.MaxWidth = Math.Max(320, Viewport.ActualWidth - 24);
-                    ToolDock.CornerRadius = new CornerRadius(10);
-                    ToolDock.BorderThickness = new Thickness(1);
-                    ToolDock.Background = (Brush)Resources["CanvasChromeBrush"];
-                }
-                toolDockStrip = strip;
-            }
-            catch (Exception ex)
-            {
-                toolDockStrip = false;
-                ToolStrip.Child = null;
-                ToolStrip.Visibility = Visibility.Collapsed;
-                if (!CanvasBody.Children.Contains(ToolDock))
-                    CanvasBody.Children.Insert(0, ToolDock);
-                _ = LogDockErrorAsync(ex);
-            }
-        }
-
-        private async Task LogDockErrorAsync(Exception ex)
-        {
-            try
-            {
-                var file = await ApplicationData.Current.LocalFolder.CreateFileAsync(
-                    "dock-error.txt", CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteTextAsync(file, ex.ToString());
-            }
-            catch
-            {
-                // Logging must never take the app down.
-            }
+            toolDockStrip = strip;
+            ToolStripRow.Height = new GridLength(strip ? 54 : 0);
+            Grid.SetRow(ToolDock, strip ? 0 : 1);
+            ToolDock.Padding = strip ? new Thickness(0, 2, 0, 2) : new Thickness(8, 7, 8, 8);
+            ToolDock.HorizontalAlignment = strip ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+            ToolDock.VerticalAlignment = strip ? VerticalAlignment.Center : VerticalAlignment.Top;
+            ToolDock.MaxWidth = strip ? double.PositiveInfinity : Math.Max(0, width - 116);
+            ToolDock.CornerRadius = new CornerRadius(strip ? 0 : 8);
+            ToolDock.BorderThickness = new Thickness(strip ? 0 : 1);
+            ToolDock.Background = strip ? null : (Brush)Resources["CanvasChromeBrush"];
         }
 
         private bool RecoverWhiteboardViewportIfNeeded()
@@ -3317,6 +3307,21 @@ namespace JohnnyboardPdf
         }
 
         private void TitleBox_LostFocus(object sender, RoutedEventArgs e) => CommitTitle();
+
+        private void TitleBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (notebookMode && TitleBox != null && TitleBox.Text.Trim() != notebookTitle)
+            {
+                notebookTitle = TitleBox.Text.Trim();
+                NotifyChanged();
+            }
+        }
+
+        internal void CommitPageTitle()
+        {
+            if (notebookMode)
+                CommitTitle();
+        }
 
         private void CommitTitle()
         {

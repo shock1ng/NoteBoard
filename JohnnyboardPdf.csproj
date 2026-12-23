@@ -87,6 +87,8 @@
     </Compile>
     <Compile Include="InkStore.cs" />
     <Compile Include="PdfDocumentSession.cs" />
+    <Compile Include="PdfTextNote.cs" />
+    <Compile Include="MainPage.PdfText.cs" />
     <Compile Include="RecentPdfLibrary.cs" />
     <Compile Include="AnnotatedPdfExporter.cs" />
     <Compile Include="MainPage.InkBackup.cs" />
@@ -101,7 +103,10 @@
     <Compile Include="MainPage.FullScreen.cs" />
     <Compile Include="MainPage.Settings.cs" />
     <Compile Include="MainPage.Workspace.cs" />
+    <Compile Include="MainPage.Saving.cs" />
     <Compile Include="WorkspaceProjectLibrary.cs" />
+    <Compile Include="WorkspaceStorage.cs" />
+    <Compile Include="WorkspaceBackup.cs" />
     <Compile Include="CreativeCanvas.xaml.cs">
       <DependentUpon>CreativeCanvas.xaml</DependentUpon>
     </Compile>

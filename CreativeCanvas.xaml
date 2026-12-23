@@ -15,7 +15,6 @@
         <SolidColorBrush x:Key="CanvasViewportBrush" Color="#0B1422"/>
         <SolidColorBrush x:Key="NotebookPaperBrush" Color="#F8FBFF"/>
         <SolidColorBrush x:Key="NotebookBorderBrush" Color="#CFDCEE"/>
-        <SolidColorBrush x:Key="CanvasStripRuleBrush" Color="#2B3A50"/>
         <ControlTemplate x:Key="CanvasButtonTemplate" TargetType="ButtonBase">
             <Border x:Name="Root" Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}"
@@ -137,13 +136,10 @@
     </UserControl.Resources>
     <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
-            <RowDefinition x:Name="ToolStripRow" Height="Auto"/>
+            <RowDefinition x:Name="ToolStripRow" Height="0"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-        <Border x:Name="ToolStrip" Visibility="Collapsed" Background="Transparent"
-                BorderBrush="{StaticResource CanvasStripRuleBrush}" BorderThickness="0,0,0,1"/>
-        <Grid x:Name="CanvasBody" Grid.Row="1">
-        <Border x:Name="ToolDock" Canvas.ZIndex="2" HorizontalAlignment="Center" VerticalAlignment="Top"
+        <Border x:Name="ToolDock" Grid.Row="1" Canvas.ZIndex="2" HorizontalAlignment="Center" VerticalAlignment="Top"
                 Margin="12,10,12,0" CornerRadius="10"
                 Background="{StaticResource CanvasChromeBrush}"
                 BorderBrush="{StaticResource CanvasButtonBorderBrush}" BorderThickness="1"
@@ -159,11 +155,12 @@
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon FontFamily="Segoe MDL2 Assets" FontSize="14" Glyph="&#xE710;"
                               Foreground="{StaticResource CanvasAccentBrush}"/>
-                    <TextBlock Text="添加画笔" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13"
+                    <TextBlock x:Name="AddBrushLabel" Text="添加画笔" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13"
                                Foreground="{StaticResource CanvasTextBrush}"/>
                 </StackPanel>
             </Button>
-            <ScrollViewer x:Name="ToolScroll" Grid.Column="1" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto"
+            <ScrollViewer x:Name="ToolScroll" Grid.Column="1" HorizontalAlignment="Left"
+                          HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto"
                           VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
                 <StackPanel x:Name="ToolRail" Orientation="Horizontal" Spacing="5">
                     <ToggleButton x:Name="SelectButton" Style="{StaticResource ModeButton}" Tag="Select" Click="Mode_Click"
@@ -264,6 +261,8 @@
             </ScrollViewer>
           </Grid>
         </Border>
+        <Canvas x:Name="ToolOverlay" Grid.RowSpan="2" Canvas.ZIndex="3" IsHitTestVisible="False"/>
+        <Grid x:Name="CanvasBody" Grid.Row="1">
         <ContentControl x:Name="FocusHost" HorizontalContentAlignment="Stretch"
                         VerticalContentAlignment="Stretch" IsTabStop="True"
                         AutomationProperties.Name="绘图画布" KeyDown="Viewport_KeyDown">
@@ -296,7 +295,7 @@
                                  Background="Transparent" BorderThickness="0" Padding="2,0"
                                  FontSize="32" FontWeight="SemiBold" MaxLength="160"
                                  Foreground="#183450" PlaceholderText="无标题" AcceptsReturn="False"
-                                 KeyDown="TitleBox_KeyDown" LostFocus="TitleBox_LostFocus"
+                                 KeyDown="TitleBox_KeyDown" LostFocus="TitleBox_LostFocus" TextChanged="TitleBox_TextChanged"
                                  AutomationProperties.Name="页面标题"/>
                     </Canvas>
                 </Grid>
@@ -312,7 +311,6 @@
             </Border>
           </Grid>
         </ContentControl>
-        <Canvas x:Name="ToolOverlay" Canvas.ZIndex="3" IsHitTestVisible="False"/>
         <Border Visibility="Collapsed">
             <FlyoutBase.AttachedFlyout>
                 <Flyout x:Name="ToolOptionsFlyout" Placement="Bottom" Closed="ToolOptions_Closed">

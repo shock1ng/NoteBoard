@@ -63,7 +63,7 @@ namespace JohnnyboardPdf
         {
             toolsEnabled = enabled;
             SetSelectedTool(selectedTool);
-            PanButton.IsEnabled = EraserButton.IsEnabled = enabled;
+            PanButton.IsEnabled = EraserButton.IsEnabled = TextButton.IsEnabled = enabled;
             AddToolButton.IsEnabled = enabled;
             RefreshPresetState();
         }
@@ -120,7 +120,8 @@ namespace JohnnyboardPdf
 
         private void RefreshPresetState()
         {
-            bool commonTool = selectedTool == RadialInkCommand.Pan || selectedTool == RadialInkCommand.Eraser;
+            bool commonTool = selectedTool == RadialInkCommand.Pan || selectedTool == RadialInkCommand.Eraser ||
+                selectedTool == RadialInkCommand.Text;
             foreach (var tile in presetTiles.Values)
             {
                 tile.Button.IsEnabled = toolsEnabled;
@@ -133,6 +134,7 @@ namespace JohnnyboardPdf
         {
             selectedTool = command;
             PanButton.IsChecked = command == RadialInkCommand.Pan;
+            TextButton.IsChecked = command == RadialInkCommand.Text;
             EraserButton.IsChecked = command == RadialInkCommand.Eraser;
             PanButton.Foreground = PanButton.IsChecked == true ? selectedForeground : toolForeground;
             EraserButton.Foreground = EraserButton.IsChecked == true ? selectedForeground : toolForeground;

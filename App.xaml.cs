@@ -29,6 +29,7 @@ namespace JohnnyboardPdf
                 {
                     var page = EnsureMainPage();
                     Window.Current.Activate();
+                    await page.PrepareStorageAsync();
                     await page.RestoreStartupAsync();
                 }
                 catch (Exception error)
@@ -43,6 +44,7 @@ namespace JohnnyboardPdf
         {
             MainPage page = EnsureMainPage();
             Window.Current.Activate();
+            await page.PrepareStorageAsync();
             await page.OpenFilesAsync(args.Files.OfType<StorageFile>().ToArray());
         }
 

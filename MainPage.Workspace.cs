@@ -40,11 +40,13 @@ namespace JohnnyboardPdf
         private WorkspaceProject projectBeingRenamed;
         private TextBox activeProjectNameEditor;
         private FrameworkElement activeProjectNameLabel;
+        private Task pendingProjectRename = Task.CompletedTask;
 
         private string CurrentProjectKey => showingPdf && activeProject != null ? "p:" + activeProject : activeCreative?.Key;
 
         private void InitializeWorkspace()
         {
+            InitializeSaving();
             creativeSaveTimer.Tick += CreativeSaveTimer_Tick;
             resumeTimer.Tick += (sender, args) => RememberWorkspaceState();
         }
@@ -178,9 +180,8 @@ namespace JohnnyboardPdf
             await RunActionAsync(async () =>
             {
                 RememberWorkspaceState();
-                await SaveAllPageInkAsync();
-                await SaveAndPreviewCreativeAsync();
-                ShowHome();
+                if (await PrepareToLeaveAsync())
+                    ShowHome();
             }, "无法返回欢迎页");
 
         private void ShowHome()
@@ -188,7 +189,7 @@ namespace JohnnyboardPdf
             if (editorFullScreen)
                 ExitEditorFullScreen();
             ClearCreative();
-            showingPdf = false;
+            LeavePdfWorkspace();
             Viewer.Visibility = Visibility.Collapsed;
             HomePanel.Visibility = Visibility.Visible;
             SetDocumentTitle(string.Empty);
@@ -215,7 +216,7 @@ namespace JohnnyboardPdf
             Viewer.Visibility = Visibility.Visible;
             SetDocumentTitle(projects.GetDisplayName(activeProject, session.File.Name), activeProject != null);
             StatusText.Text = SelectedPage?.NotesFailed == true ? "无法加载批注。" :
-                currentInkKey == null ? LoadingNotes : NotesSaved;
+                currentInkKey == null ? LoadingNotes : HasUnsavedChanges ? UnsavedChanges : NotesSaved;
             RefreshProjects();
             RememberWorkspaceState();
         }
@@ -230,11 +231,13 @@ namespace JohnnyboardPdf
             {
                 creativeCanvas.Changed -= Creative_Changed;
                 creativeCanvas.ToolStateChanged -= CreativeToolState_Changed;
+                creativeCanvas.TitleCommitted -= Creative_TitleCommitted;
                 SetCreativeQuickTools(false);
             }
             notebookEditor = null;
             creativeCanvas = null;
             activeCreative = null;
+            pendingNotebookName = null;
             CreativePanel.Visibility = Visibility.Collapsed;
             NotebookHost.Content = null;
             CreativeHost.Content = null;
@@ -245,18 +248,20 @@ namespace JohnnyboardPdf
 
         private Task CreateCreativeAsync(WorkspaceKind kind) => RunActionAsync(async () =>
         {
-            var entry = creativeLibrary.Create(kind);
+            if (!await PrepareToLeaveAsync())
+                return;
+            var entry = await creativeLibrary.CreateAsync(kind);
             RefreshProjects();
-            await OpenCreativeAsync(entry);
+            await OpenCreativeAsync(entry, prepared: true);
         }, "无法新建项目");
 
-        private async Task OpenCreativeAsync(WorkspaceProject project, bool drawing = false)
+        private async Task OpenCreativeAsync(WorkspaceProject project, bool drawing = false, bool prepared = false)
         {
             if (project.Key == activeCreative?.Key)
                 return;
-            await SaveAllPageInkAsync();
-            await SaveAndPreviewCreativeAsync();
-            var content = await creativeLibrary.ReadAsync(project);
+            if (!prepared && !await PrepareToLeaveAsync())
+                return;
+            var content = await creativeLibrary.ReadAsync(project, forEditing: true);
             var canvas = new CreativeCanvas();
             if (project.Kind == WorkspaceKind.Notebook)
                 canvas.ConfigureNotebook(content.Canvas, content.Markdown);
@@ -267,7 +272,7 @@ namespace JohnnyboardPdf
             RememberWorkspaceState();
             ClearCreative();
             previewGeneration++;
-            showingPdf = false;
+            LeavePdfWorkspace();
             Viewer.Visibility = HomePanel.Visibility = Visibility.Collapsed;
             activeCreative = creativeLibrary.Open(project);
             creativeCanvas = canvas;
@@ -382,9 +387,15 @@ namespace JohnnyboardPdf
             if (!save || name.Length == 0 || string.Equals(name, entry.Name, StringComparison.Ordinal))
                 return;
 
+            pendingProjectRename = RenameProjectAsync(entry, name, pendingProjectRename);
+        }
+
+        private async Task RenameProjectAsync(WorkspaceProject entry, string name, Task previous)
+        {
             try
             {
-                var renamed = entry.Pdf == null ? creativeLibrary.Rename(entry, name)
+                await previous;
+                var renamed = entry.Pdf == null ? await creativeLibrary.RenameAsync(entry, name)
                     : new WorkspaceProject(projects.Rename(entry.Pdf, name));
                 if (renamed.Key == CurrentProjectKey)
                 {
@@ -409,25 +420,31 @@ namespace JohnnyboardPdf
                 displayed.Name = renamed.Name;
         }
 
+        private string pendingNotebookName;
+
         private void Creative_TitleCommitted(object sender, string name)
         {
-            if (busy || activeCreative == null)
+            if (sender != creativeCanvas || activeCreative == null)
+                return;
+            pendingNotebookName = name;
+        }
+
+        private async Task CommitNotebookNameAsync()
+        {
+            var name = pendingNotebookName;
+            if (string.IsNullOrWhiteSpace(name) || activeCreative == null)
                 return;
             var entry = FindProject(activeCreative.Key);
-            if (entry == null || string.Equals(entry.Name, name, StringComparison.Ordinal))
-                return;
-            try
+            if (entry != null && !string.Equals(entry.Name, name, StringComparison.Ordinal))
             {
-                var renamed = creativeLibrary.Rename(entry, name);
+                var renamed = await creativeLibrary.RenameAsync(entry, name);
                 activeCreative = renamed;
                 SetDocumentTitle(renamed.Name);
                 UpdateVisibleProjectName(ProjectList, renamed);
                 UpdateVisibleProjectName(RecentProjects, renamed);
             }
-            catch (Exception)
-            {
-                StatusText.Text = "无法重命名项目。";
-            }
+            if (pendingNotebookName == name)
+                pendingNotebookName = null;
         }
 
         private void Creative_Changed(object sender, EventArgs e)
@@ -436,6 +453,8 @@ namespace JohnnyboardPdf
                 return;
             creativeRevision++;
             creativePreviewDirty = true;
+            if (!autoSave)
+                StatusText.Text = UnsavedChanges;
             ScheduleCreativeSave();
             RefreshCreativeToolActions();
         }
@@ -443,29 +462,38 @@ namespace JohnnyboardPdf
         private void ScheduleCreativeSave()
         {
             creativeSaveTimer.Stop();
-            creativeSaveTimer.Start();
+            if (autoSave)
+                creativeSaveTimer.Start();
         }
 
         private async void CreativeSaveTimer_Tick(object sender, object args)
         {
+            creativeSaveTimer.Stop();
+            if (!autoSave)
+                return;
             try
             {
                 await FlushCreativeAsync();
                 await CaptureCreativePreviewAsync();
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                StatusText.Text = "无法保存项目。";
+                StatusText.Text = error is WorkspaceConflictException || error is WorkspaceFileChangedException
+                    ? error.Message : "无法保存项目，请检查保存位置。";
             }
         }
 
         internal async Task SaveWorkspaceAsync()
         {
             CommitProjectNameEdit(true);
-            await SaveNotesAsync();
             try
             {
+                await pendingProjectRename;
                 RememberWorkspaceState();
+                if (!autoSave)
+                    return;
+                await SaveNotesAsync();
+                creativeCanvas?.CommitPageTitle();
                 await FlushCreativeAsync();
             }
             catch (Exception)
@@ -480,6 +508,7 @@ namespace JohnnyboardPdf
             await creativeSaveGate.WaitAsync();
             try
             {
+                await pendingProjectRename;
                 var entry = activeCreative;
                 int revision = creativeRevision;
                 if (entry == null || revision == savedCreativeRevision)
@@ -490,8 +519,11 @@ namespace JohnnyboardPdf
                 await creativeLibrary.WriteAsync(entry, markdown, creativeCanvas.Serialize());
                 if (activeCreative?.Key == entry.Key)
                 {
+                    if (revision == creativeRevision)
+                        await CommitNotebookNameAsync();
                     savedCreativeRevision = revision;
-                    StatusText.Text = "已保存到此设备。";
+                    if (revision == creativeRevision)
+                        StatusText.Text = ProjectSaved;
                 }
             }
             finally
@@ -541,17 +573,17 @@ namespace JohnnyboardPdf
                 return;
             }
 
-            if (CreativePreviewTarget.ActualWidth < 20 || CreativePreviewTarget.ActualHeight < 20)
+            var target = creativeCanvas.PreviewTarget;
+            if (target.ActualWidth < 20 || target.ActualHeight < 20)
                 return;
 
             creativePreviewDirty = false;
             try
             {
                 int width = 320;
-                int height = Math.Max(40, Math.Min(240, (int)(width * CreativePreviewTarget.ActualHeight /
-                    CreativePreviewTarget.ActualWidth)));
+                int height = Math.Max(40, Math.Min(240, (int)(width * target.ActualHeight / target.ActualWidth)));
                 var bitmap = new RenderTargetBitmap();
-                await bitmap.RenderAsync(CreativePreviewTarget, width, height);
+                await bitmap.RenderAsync(target, width, height);
                 if (activeCreative?.Key != entry.Key || bitmap.PixelWidth == 0)
                     return;
                 await WritePreviewAsync(entry, bitmap);
@@ -565,7 +597,7 @@ namespace JohnnyboardPdf
         private async Task<StorageFile> RenderNotebookThumbnailAsync(WorkspaceProject entry, CreativeCanvas canvas,
             Func<bool> isCurrent)
         {
-            var bitmap = await canvas.RenderNotebookPreviewAsync(ViewerHost);
+            var bitmap = await canvas.RenderNotebookPreviewAsync(RenderStage);
             if (!isCurrent() || bitmap.PixelWidth == 0 || bitmap.PixelHeight == 0)
                 return null;
             return await WritePreviewAsync(entry, bitmap, isCurrent);
@@ -690,7 +722,8 @@ namespace JohnnyboardPdf
             if (entry.Pdf == null && await new ContentDialog
             {
                 XamlRoot = XamlRoot, RequestedTheme = RequestedTheme, Title = "删除项目",
-                Content = $"删除「{entry.Name}」及其本地内容？",
+                Content = WorkspaceStorage.Current == null ? $"删除「{entry.Name}」及其本地内容？" :
+                    $"从当前资料库删除「{entry.Name}」？如果使用云盘，删除操作也会同步到其他设备。",
                 PrimaryButtonText = "删除", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close
             }.ShowAsync() != ContentDialogResult.Primary)
                 return;
@@ -709,7 +742,8 @@ namespace JohnnyboardPdf
                 }
                 else
                 {
-                    await FlushCreativeAsync();
+                    if (autoSave)
+                        await FlushCreativeAsync();
                     await creativeLibrary.RemoveAsync(entry);
                     if (activeCreative?.Key == entry.Key)
                         ShowHome();

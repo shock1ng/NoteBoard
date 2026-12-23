@@ -20,7 +20,7 @@ namespace JohnnyboardPdf
     public enum RadialInkCommand
     {
         Pan, Pen, Highlighter, Laser, Line, Polyline, Arrow, Rectangle, Ellipse, Cloud, Polygon,
-        Eraser, Undo, Redo, Fit, InkSettings, AddTool
+        Eraser, Undo, Redo, Fit, InkSettings, AddTool, Text
     }
 
     public sealed class RadialInkCommandEventArgs : EventArgs

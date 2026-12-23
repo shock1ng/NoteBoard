@@ -16,6 +16,8 @@ namespace JohnnyboardPdf
     public sealed partial class MainPage
     {
         private readonly Dictionary<uint, PdfPageView> pageViews = new Dictionary<uint, PdfPageView>();
+        private readonly Dictionary<uint, PdfPageView> detachedPages = new Dictionary<uint, PdfPageView>();
+        private IEnumerable<PdfPageView> AllInkPages => pageViews.Values.Concat(detachedPages.Values);
         private bool layoutIsContinuous;
         private bool positioningViewport;
         private bool renderingViewport;
@@ -57,6 +59,13 @@ namespace JohnnyboardPdf
                 session = document;
                 if (reset)
                 {
+                    if (sameDocument)
+                    {
+                        foreach (var mounted in pageViews.Values)
+                            RetainDraft(mounted);
+                    }
+                    else
+                        detachedPages.Clear();
                     pageViews.Clear();
                     layoutIsContinuous = continuousMode;
                     ContinuousLayout.Configure(continuousMode ? document.PageCount : 1, ReferenceWidth,
@@ -135,9 +144,19 @@ namespace JohnnyboardPdf
             if (pageViews.TryGetValue(index, out var view))
                 return view;
 
+            if (detachedPages.TryGetValue(index, out view))
+            {
+                detachedPages.Remove(index);
+                MountPage(view);
+                ApplyInkSettings(view);
+                UpdatePageInput(view);
+                return view;
+            }
+
             view = new PdfPageView(index, size, GetPageHeight(size));
             var page = view;
             view.Ink.Changed += (sender, args) => OnPageInkChanged(page);
+            view.TextLayer.Tapped += (sender, args) => TextLayer_Tapped(page, args);
             var strokeInput = view.InkSurface.InkPresenter.StrokeInput;
             strokeInput.StrokeStarted += (sender, args) => page.Inking = true;
             strokeInput.StrokeEnded += (sender, args) => page.Inking = false;
@@ -150,12 +169,26 @@ namespace JohnnyboardPdf
             ApplyInkSettings(view);
             UpdatePageInput(view);
 
-            uint slot = continuousMode ? index : 0;
-            ContinuousLayout.SetPageHeight(slot, view.Height);
-            ContinuousLayout.SetPage(slot, view);
-            pageViews.Add(index, view);
+            MountPage(view);
             _ = RestorePageInkAsync(document, view);
             return view;
+        }
+
+        private void MountPage(PdfPageView view)
+        {
+            uint slot = continuousMode ? view.Index : 0;
+            ContinuousLayout.SetPageHeight(slot, view.Height);
+            ContinuousLayout.SetPage(slot, view);
+            pageViews.Add(view.Index, view);
+        }
+
+        private void RetainDraft(PdfPageView view)
+        {
+            if (!view.Ink.IsDirty)
+                return;
+            view.Raster.Source = null;
+            view.RasterWidth = 0;
+            detachedPages[view.Index] = view;
         }
 
         private async Task RestorePageInkAsync(PdfDocumentSession document, PdfPageView view)
@@ -165,16 +198,17 @@ namespace JohnnyboardPdf
                 var key = await document.GetInkKeyAsync();
                 if (!IsMounted(document, view))
                     return;
-                var strokes = await view.Ink.ReadStrokesAsync(key, view.Index);
+                var strokes = await view.Ink.ReadStrokesAsync(key, view.Index, forEditing: true);
+                var notes = await InkStore.ReadTextAsync(key, view.Index, forEditing: true);
                 if (!IsMounted(document, view))
                     return;
-                view.Ink.ActivatePage(key, view.Index, strokes);
+                view.Ink.ActivatePage(key, view.Index, strokes, notes);
                 view.InkKey = key;
                 UpdatePageInput(view);
                 if (showingPdf && pageIndex == view.Index)
                 {
                     if (StatusText.Text == LoadingNotes)
-                        StatusText.Text = NotesSaved;
+                        StatusText.Text = HasUnsavedChanges ? UnsavedChanges : NotesSaved;
                     UpdateControls();
                 }
             }
@@ -198,7 +232,7 @@ namespace JohnnyboardPdf
             var page = SelectedPage;
             if (StatusText.Text != SaveNotesError)
                 StatusText.Text = page?.NotesFailed == true ? "无法加载批注。" :
-                    page?.InkKey != null ? NotesSaved : LoadingNotes;
+                    page?.InkKey != null ? (HasUnsavedChanges ? UnsavedChanges : NotesSaved) : LoadingNotes;
             UpdateControls();
         }
 
@@ -206,7 +240,8 @@ namespace JohnnyboardPdf
         {
             bool ready = showingPdf && !busy && page.InkKey != null && page.RasterWidth != 0;
             page.InkSurface.IsHitTestVisible = page.InkSurface.InkPresenter.IsInputEnabled =
-                ready && !IsMarkTool && tool != RadialInkCommand.Pan;
+                ready && !IsMarkTool && tool != RadialInkCommand.Pan && tool != RadialInkCommand.Text;
+            page.TextLayer.IsHitTestVisible = ready && tool == RadialInkCommand.Text;
             page.MarkInput.IsHitTestVisible = ready && IsMarkTool;
         }
 
@@ -214,21 +249,39 @@ namespace JohnnyboardPdf
         {
             if (!IsMounted(session, page))
                 return;
+            if (page.DisplayedNotes != page.Ink.Notes)
+            {
+                page.TextLayer.Children.Clear();
+                AddTextNotes(page.TextLayer, page.Ink.Notes, page.Height);
+                page.DisplayedNotes = page.Ink.Notes;
+            }
             if (page.Ink.IsDirty)
             {
                 if (showingPdf && !busy && pageIndex != page.Index)
                     SelectPage(page.Index);
                 saveTimer.Stop();
-                saveTimer.Start();
+                if (autoSave)
+                    saveTimer.Start();
+                else
+                    StatusText.Text = UnsavedChanges;
             }
+            else if (StatusText.Text == UnsavedChanges && !HasUnsavedChanges)
+                StatusText.Text = NotesSaved;
             if (pageIndex == page.Index)
                 UpdateControls();
         }
 
         private async Task SaveAllPageInkAsync()
         {
-            foreach (var page in pageViews.Values.Where(page => page.Ink.IsDirty).ToArray())
+            var document = session;
+            foreach (var page in AllInkPages.Where(page => page.Ink.IsDirty).ToArray())
+            {
+                if (document != null && page.InkKey != null && !PdfNoteSource.Known(page.InkKey))
+                    await new PdfNoteSource { Key = page.InkKey, Name = document.File.Name, PageCount = document.PageCount }.RememberAsync();
                 await page.Ink.SaveAsync();
+                if (!page.Ink.IsDirty && detachedPages.TryGetValue(page.Index, out var draft) && draft == page)
+                    detachedPages.Remove(page.Index);
+            }
         }
 
         private void ReadVisibleRange(out uint first, out uint last)
@@ -332,8 +385,9 @@ namespace JohnnyboardPdf
                 foreach (var view in pageViews.Values.ToArray())
                 {
                     if ((view.Index < from || view.Index > to) && view.Index != pageIndex &&
-                        !view.Ink.IsDirty && !view.Inking && view != markView)
+                        !view.Inking && view != markView)
                     {
+                        RetainDraft(view);
                         ContinuousLayout.RemovePage(view.Index);
                         pageViews.Remove(view.Index);
                     }
@@ -417,6 +471,7 @@ namespace JohnnyboardPdf
                 };
                 MarkInput.Children.Add(MarkPreview);
                 Children.Add(Raster);
+                Children.Add(TextLayer);
                 Children.Add(InkSurface);
                 Children.Add(MarkInput);
             }
@@ -425,6 +480,8 @@ namespace JohnnyboardPdf
             internal Size PdfSize { get; }
             internal InkCanvas InkSurface { get; }
             internal InkStore Ink { get; }
+            internal Canvas TextLayer { get; } = new Canvas { Background = new SolidColorBrush(Colors.Transparent) };
+            internal PdfTextNote[] DisplayedNotes { get; set; }
             internal Image Raster { get; }
             internal Grid MarkInput { get; }
             internal Polyline MarkPreview { get; }

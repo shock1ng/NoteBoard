@@ -44,6 +44,7 @@ namespace JohnnyboardPdf
 
         private void CreativeToolState_Changed(object sender, System.EventArgs e)
         {
+            LayoutCreativeTools();
             if (creativeQuickTools)
             {
                 SyncCreativeRadialPresets();
@@ -139,6 +140,8 @@ namespace JohnnyboardPdf
             // The creative title strip is intentionally removed from the workspace;
             // the project title already lives in the app chrome above it.
             CreativeHeader.Visibility = Visibility.Collapsed;
+            ChromeBand.Visibility = editorFullScreen ? Visibility.Collapsed : Visibility.Visible;
+            ExitFullScreenButton.Visibility = editorFullScreen ? Visibility.Visible : Visibility.Collapsed;
 
             if (FullScreenGlyph != null)
             {
