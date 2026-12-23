@@ -1,10 +1,114 @@
 # <img src="Assets/Square44x44Logo.png" alt="" width="36" align="center"> NoteBoard
 
-NoteBoard 是一款 Windows 原生 UWP 笔记应用。你可以在横线上打字，在画板上画出思路，也可以直接给 PDF 做手写批注。三种项目都在左侧列表里，切换时不用离开当前窗口。
+我曾经是个用 Surface 考研的人，如今已经研究生毕业了。趁着 Vibe Coding 的热度，我也来凑个热闹，动手做点简单、趁手的小工具。
 
-**[下载 0.1.17 完整安装包（x64）](https://github.com/shock1ng/NoteBoard/releases/download/v0.1.17/NoteBoard-0.1.17-x64.zip)** · [安装说明](docs/安装说明.md) · [所有版本](https://github.com/shock1ng/NoteBoard/releases)
+NoteBoard 就是其中一个。我把 OneNote 的笔记本、微软白板的自由画布和 PDF 笔记工具的手写批注做了个简易复刻，放进了同一个 Windows 原生 UWP 应用里。看讲义时可以直接在 PDF 上圈重点，做题时切到画板打草稿，最后再把思路整理到横线笔记本里。
 
-> 适用于 Windows 10 版本 2004（内部版本 19041）及以上的 x64 电脑和 Windows 11 x64 电脑。这是自签名安装包，首次安装前需核对并信任发布证书。无需安装 Visual Studio。
+## 详细安装步骤
+
+**[下载 NoteBoard 0.1.17 完整安装包（Windows x64，约 7.6 MB）](https://github.com/shock1ng/NoteBoard/releases/download/v0.1.17/NoteBoard-0.1.17-x64.zip)** · [查看所有版本](https://github.com/shock1ng/NoteBoard/releases)
+
+首次安装按下面的顺序操作：**确认系统 → 下载并解压 → 核对文件 → 导入证书 → 安装并打开 NoteBoard**。不用下载源码，也不用安装 Visual Studio。
+
+### 第一步：确认电脑适用
+
+1. 按 `Win + I` 打开 Windows 设置，进入 **系统 → 关于**，在“设备规格”下找到 **系统类型**。
+2. 如果显示“64 位操作系统，基于 x64 的处理器”，就可以用这个安装包。部分 Surface 使用 ARM 处理器，请以这里的结果为准。本次只提供 x64 包，没有单独的 ARM64 或 32 位安装包。
+3. 按 `Win + R`，输入 `winver` 并回车。需要 Windows 11，或 Windows 10 版本 2004（内部版本 19041）及以上。
+4. 本版使用自签名证书，首次导入需要本机管理员授权。如果是学校或单位管理的电脑，请先确认允许安装非商店应用。
+
+### 第二步：下载并全部解压
+
+1. 点上方的下载链接。也可以到 [0.1.17 发布页](https://github.com/shock1ng/NoteBoard/releases/tag/v0.1.17)，展开页面底部的 **Assets（附件）**，选择 `NoteBoard-0.1.17-x64.zip`。
+2. `Source code (zip)` 和 `Source code (tar.gz)` 是源码，`SHA256SUMS.txt` 是校验文件。**安装只需下载文件名中带 `x64` 的 ZIP。**
+3. 在浏览器中按 `Ctrl + J` 打开下载记录，找到刚下载的文件，点“在文件夹中显示”。右键点击 ZIP，选择 **全部解压**，再点 **提取**。不要直接在压缩包预览窗口里安装。
+4. 打开解压后的文件夹。请把以下文件保留在一起，尤其不要单独拖走 `.msix` 文件。
+
+| 解压后看到的内容 | 用途 |
+| --- | --- |
+| `NoteBoard.cer` | 用来核对并信任发布者的公开证书 |
+| `NoteBoard-0.1.17-x64.msix` | 真正的应用安装包，不需要找 `setup.exe` |
+| `Dependencies` | 三个微软运行库，缺少依赖时使用 |
+| `安装说明.txt`、`Markdig.txt` | 离线安装说明和第三方许可 |
+
+如果看不到 `.cer`、`.msix` 等后缀，在 Windows 11 的资源管理器中选择 **查看 → 显示 → 文件扩展名**；Windows 10 则在 **查看** 选项卡中勾选 **文件扩展名**。
+
+### 第三步：核对下载的文件
+
+> 信任这张证书也意味着信任用同一证书签名的其他软件。请确认文件来自 `github.com/shock1ng/NoteBoard`，并且你信任发布者后再继续。下面的命令只读取文件，不会安装软件或更改证书。
+
+1. 在能看到 `NoteBoard.cer` 和 `.msix` 的文件夹里，按 `Alt + D` 选中资源管理器的**地址栏**，输入 `powershell` 并回车。不要输入到右边的搜索框里。
+2. 将下面两行命令依次粘贴到打开的 Windows PowerShell 窗口，每行按一次回车。
+
+```powershell
+(Get-FileHash -LiteralPath '.\NoteBoard.cer' -Algorithm SHA256).Hash
+(Get-FileHash -LiteralPath '.\NoteBoard-0.1.17-x64.msix' -Algorithm SHA256).Hash
+```
+
+3. 对照下表核对两行结果。第一行是证书，第二行是安装包。字母大小写不影响结果。**只要有一处不同，就停止安装，重新从发布页下载。** 如果提示“找不到路径”，请确认已经解压，并在正确的文件夹内打开 PowerShell。
+
+| 文件 | 0.1.17 的 SHA-256 校验值 |
+| --- | --- |
+| `NoteBoard.cer` | `873DC7142415B1541685638FFD999A6A511A94898AF717B3925BDFB2C26432F8` |
+| `NoteBoard-0.1.17-x64.msix` | `0B85907EF23970E373058F3C0A7460D482E48A5161BCA134AD168956221D0987` |
+| `NoteBoard-0.1.17-x64.zip`（完整压缩包，供额外核对） | `270F4817A1A33CBB51630B1988F37A5836C39D1C347A472CC36E9AD62892D715` |
+
+### 第四步：首次安装时导入证书
+
+如果这台电脑已经信任**同一张证书**，可直接到第五步。第一次安装时，建议先关掉已经打开的应用安装窗口，再按下面的顺序操作。
+
+1. 双击 `NoteBoard.cer`。在“常规”页确认“颁发给”和“颁发者”都是 **Johnnyboard PDF**。这是 NoteBoard 沿用的签名名称。首次导入前，Windows 可能提示这张证书尚未受信任。
+2. 点击 **安装证书**，在“证书导入向导”中选择 **本地计算机**，不要选“当前用户”，然后点击 **下一步**。
+3. 如果弹出“用户账户控制”，确认是刚才发起的证书导入操作，再选择 **是**。如果要求管理员凭据而你没有，请让电脑管理员协助。
+4. 在“证书存储”页面，选中 **将所有的证书都放入下列存储**，再点右侧的 **浏览**。
+5. 在列表中选择 **受信任人（Trusted People）**，点 **确定**。有些中文说明也把它称为“受信任的人员”。不要选“受信任的根证书颁发机构”或“受信任的发布者”。
+6. 回到向导后，确认“证书存储”显示的是刚才选择的位置。点 **下一步 → 完成**。看到“导入成功”后，点 **确定** 并关闭证书窗口。
+
+### 第五步：安装并确认版本
+
+1. 回到解压目录，双击 **`NoteBoard-0.1.17-x64.msix`**。这次打开的是 Windows 的“应用安装程序”，不是证书向导。
+2. 核对应用名 **NoteBoard**，点击 **安装**。如果已装有兼容的旧版本，按钮可能显示 **更新**。不必先卸载旧版。
+3. 等进度条完成后，点击 **启动**。如果窗口已关闭，按 `Win` 键，在开始菜单搜索 `NoteBoard` 并打开。
+4. 点击 NoteBoard 右上角的齿轮，在设置面板底部确认显示 **版本 0.1.17**。Windows 安装窗口中的 **1.4.50.0** 是程序包版本，两者对应同一次发布。
+5. 点击左侧“项目”旁的 **＋ → 新建笔记本**，试着在横线上单击并打字。能正常输入就可以开始使用了。
+
+### 双击没反应或提示缺少运行库怎么办？
+
+**已经安装成功的用户可以跳过这一节。** 如果 Windows 询问用什么应用打开 `.msix`，或者错误信息中出现缺少 `Microsoft.VCLibs`、`Microsoft.NET.Native.Framework` 或 `Microsoft.NET.Native.Runtime`，可以从解压目录一次安装主程序和依赖。
+
+1. 确认第三、四步已经完成，且 `Dependencies` 文件夹和 `.msix` 文件在同一层。**不要进入 `Dependencies` 文件夹。**
+2. 在当前文件夹地址栏输入 `powershell` 并回车。使用平时登录 Windows 的账户即可，不需要以其他管理员账户运行。
+3. 将下面整段命令一起粘贴，按回车执行。命令只使用压缩包中自带的四个安装文件，不会自动导入证书。
+
+```powershell
+$deps = @(
+    '.\Dependencies\Microsoft.VCLibs.x64.14.00.appx'
+    '.\Dependencies\Microsoft.NET.Native.Framework.2.2.appx'
+    '.\Dependencies\Microsoft.NET.Native.Runtime.2.2.appx'
+)
+Add-AppxPackage -Path '.\NoteBoard-0.1.17-x64.msix' -DependencyPath $deps
+```
+
+4. 等待命令执行完毕。如果没有红色报错，窗口回到 `PS ...>` 提示符，就按第五步从开始菜单打开应用。也可以运行下面的命令检查当前账户下的安装状态：
+
+```powershell
+Get-AppxPackage -Name JohnnyboardPDF | Select-Object Name, Version, Status
+```
+
+本版应显示 `JohnnyboardPDF`、`1.4.50.0` 和 `Ok`。如果没有任何结果，说明当前账户下没有查到该应用。
+
+### 常见安装问题
+
+| 看到的提示 | 如何处理 |
+| --- | --- |
+| 解压后只有 `.sln`、`.cs` 或 `Assets` | 这是源码。回到第二步，下载 `NoteBoard-0.1.17-x64.zip`。 |
+| 发布者不受信任，或 `0x800B0109` | 按 `Win + R`，输入 `certlm.msc` 并回车，展开“受信任人 → 证书”，查看是否有 `Johnnyboard PDF`。如果之前导入到了“当前用户”，请按第四步重新导入到“本地计算机”。 |
+| `0x80073CF3` | 查看错误详情。如果缺少框架，使用上面的依赖安装命令；如果提示架构不符，重新检查第一步；如果提示包冲突，先核对已安装版本。 |
+| 文件正在使用，或 `0x80073D02` | 保存工作并关闭 NoteBoard 及错误提示中列出的应用，再重试。 |
+| 已安装更高版本，或 `0x80073D06` | 电脑上已有更新的版本。无需降级，也不要为此卸载或重置应用，以免丢失本地笔记。 |
+| 设备策略阻止安装 | 请联系设备管理员。不要关闭安全防护或绕过组织策略。 |
+
+仍有问题可以[提交反馈](https://github.com/shock1ng/NoteBoard/issues)，附上 Windows 版本、系统类型、出错步骤和错误代码。截图前请遮住个人文件路径和笔记内容。也可查阅微软的 [MSIX 安装故障排查](https://learn.microsoft.com/zh-cn/windows/msix/msix-troubleshooting-guide)。
 
 ## 横线笔记本
 
@@ -36,13 +140,9 @@ NoteBoard 是一款 Windows 原生 UWP 笔记应用。你可以在横线上打�
 - **备份批注**会把原始墨迹和页码信息保存成 ZIP，不包含原 PDF。
 - **导出带批注的副本**会把页面与墨迹合成图片再写入新 PDF，不修改原文件。副本中的文字不可搜索，链接、表单和批注也不再能单独编辑。
 
-## 安装与数据
+## 本地数据
 
-1. 下载上方的 `NoteBoard-0.1.17-x64.zip` 并全部解压。GitHub 自动提供的源码压缩包不是安装包。
-2. 首次安装请按[安装说明](docs/安装说明.md)核验证书，确认信任发布者后将其导入“本地计算机 → 受信任的人员”。
-3. 双击 `NoteBoard-0.1.17-x64.msix` 安装。若系统提示缺少框架，请用说明中的依赖安装命令。
-
-项目和批注保存在本机。卸载或重置应用前请备份重要资料。应用保留早期的 `JohnnyboardPDF` 包标识，设置中显示的产品版本为 `0.1.17`，Windows 显示的程序包版本为 `1.4.50.0`。
+项目和批注保存在本机。卸载或重置应用前请备份重要资料。应用保留早期的 `JohnnyboardPDF` 包标识，具体数据路径见[安装说明](docs/安装说明.md)。
 
 ## 从源码构建
 
