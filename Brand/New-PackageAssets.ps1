@@ -4,9 +4,9 @@ using namespace System.Drawing.Imaging
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-$assets = Join-Path $PSScriptRoot 'Assets'
+$assets = Join-Path (Split-Path -Parent $PSScriptRoot) 'Assets'
 New-Item -ItemType Directory -Path $assets -Force | Out-Null
-$mark = [Bitmap]::new((Join-Path $PSScriptRoot 'Brand\NoteBoard.png'))
+$mark = [Bitmap]::new((Join-Path $PSScriptRoot 'NoteBoard.png'))
 
 function Write-Logo([string] $name, [int] $width, [int] $height, [int] $size, [switch] $Transparent) {
     $bitmap = [Bitmap]::new($width, $height, [PixelFormat]::Format32bppArgb)

@@ -45,82 +45,127 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ApplicationDefinition Include="App.xaml">
+    <ApplicationDefinition Include="src\App.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </ApplicationDefinition>
-    <Page Include="MainPage.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
-    <Page Include="FloatingInkToolbar.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
-    <Page Include="RadialInkMenu.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
-    <Page Include="WorkspaceSettingsPanel.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
-    <Page Include="CreativeCanvas.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
-    <Page Include="NotebookEditor.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
-    <Compile Include="App.xaml.cs">
+    <Compile Include="src\App.xaml.cs">
       <DependentUpon>App.xaml</DependentUpon>
     </Compile>
-    <Compile Include="MainPage.xaml.cs">
+    <Compile Include="src\AppInfo.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Page Include="src\Shell\MainPage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Compile Include="src\Shell\MainPage.xaml.cs">
       <DependentUpon>MainPage.xaml</DependentUpon>
     </Compile>
-    <Compile Include="FloatingInkToolbar.xaml.cs">
-      <DependentUpon>FloatingInkToolbar.xaml</DependentUpon>
+    <Compile Include="src\Shell\MainPage.Chrome.cs">
+      <DependentUpon>MainPage.xaml</DependentUpon>
     </Compile>
-    <Compile Include="RadialInkMenu.xaml.cs">
-      <DependentUpon>RadialInkMenu.xaml</DependentUpon>
+    <Compile Include="src\Shell\MainPage.DocumentViewport.cs">
+      <DependentUpon>MainPage.xaml</DependentUpon>
     </Compile>
-    <Compile Include="InkStore.cs" />
-    <Compile Include="PdfDocumentSession.cs" />
-    <Compile Include="PdfTextNote.cs" />
-    <Compile Include="MainPage.PdfText.cs" />
-    <Compile Include="RecentPdfLibrary.cs" />
-    <Compile Include="AnnotatedPdfExporter.cs" />
-    <Compile Include="MainPage.InkBackup.cs" />
-    <Compile Include="InkToolPreset.cs" />
-    <Compile Include="PageMarkGeometry.cs" />
-    <Compile Include="MainPage.Marks.cs" />
-    <Compile Include="MainPage.DocumentViewport.cs" />
-    <Compile Include="MainPage.ToolCatalog.cs" />
-    <Compile Include="ContinuousPdfLayout.cs" />
-    <Compile Include="WorkspaceTheme.cs" />
-    <Compile Include="MainPage.Chrome.cs" />
-    <Compile Include="MainPage.FullScreen.cs" />
-    <Compile Include="MainPage.Settings.cs" />
-    <Compile Include="MainPage.Workspace.cs" />
-    <Compile Include="MainPage.Saving.cs" />
-    <Compile Include="WorkspaceProjectLibrary.cs" />
-    <Compile Include="WorkspaceStorage.cs" />
-    <Compile Include="WorkspaceBackup.cs" />
-    <Compile Include="CreativeCanvas.xaml.cs">
+    <Compile Include="src\Shell\MainPage.FullScreen.cs">
+      <DependentUpon>MainPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="src\Shell\MainPage.InkBackup.cs">
+      <DependentUpon>MainPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="src\Shell\MainPage.Marks.cs">
+      <DependentUpon>MainPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="src\Shell\MainPage.PdfText.cs">
+      <DependentUpon>MainPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="src\Shell\MainPage.Saving.cs">
+      <DependentUpon>MainPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="src\Shell\MainPage.Settings.cs">
+      <DependentUpon>MainPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="src\Shell\MainPage.ToolCatalog.cs">
+      <DependentUpon>MainPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="src\Shell\MainPage.Workspace.cs">
+      <DependentUpon>MainPage.xaml</DependentUpon>
+    </Compile>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Page Include="src\Canvas\CreativeCanvas.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Compile Include="src\Canvas\CreativeCanvas.xaml.cs">
       <DependentUpon>CreativeCanvas.xaml</DependentUpon>
     </Compile>
-    <Compile Include="CreativeCanvas.Selection.cs" />
-    <Compile Include="CreativeCanvas.ToolRail.cs" />
-    <Compile Include="AppInfo.cs" />
-    <Compile Include="InkSelectionGeometry.cs" />
-    <Compile Include="NotebookEditor.xaml.cs">
+    <Compile Include="src\Canvas\CreativeCanvas.Selection.cs">
+      <DependentUpon>CreativeCanvas.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="src\Canvas\CreativeCanvas.ToolRail.cs">
+      <DependentUpon>CreativeCanvas.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="src\Canvas\InkSelectionGeometry.cs" />
+    <Page Include="src\Canvas\NotebookEditor.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Compile Include="src\Canvas\NotebookEditor.xaml.cs">
       <DependentUpon>NotebookEditor.xaml</DependentUpon>
     </Compile>
-    <Compile Include="WorkspaceSettingsPanel.xaml.cs">
+  </ItemGroup>
+
+  <ItemGroup>
+    <Page Include="src\Tools\FloatingInkToolbar.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Compile Include="src\Tools\FloatingInkToolbar.xaml.cs">
+      <DependentUpon>FloatingInkToolbar.xaml</DependentUpon>
+    </Compile>
+    <Page Include="src\Tools\RadialInkMenu.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Compile Include="src\Tools\RadialInkMenu.xaml.cs">
+      <DependentUpon>RadialInkMenu.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="src\Tools\InkToolPreset.cs" />
+    <Compile Include="src\Tools\PageMarkGeometry.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="src\Pdf\AnnotatedPdfExporter.cs" />
+    <Compile Include="src\Pdf\ContinuousPdfLayout.cs" />
+    <Compile Include="src\Pdf\InkStore.cs" />
+    <Compile Include="src\Pdf\PdfDocumentSession.cs" />
+    <Compile Include="src\Pdf\PdfTextNote.cs" />
+    <Compile Include="src\Pdf\RecentPdfLibrary.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="src\Storage\WorkspaceBackup.cs" />
+    <Compile Include="src\Storage\WorkspaceProjectLibrary.cs" />
+    <Compile Include="src\Storage\WorkspaceStorage.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Page Include="src\Settings\WorkspaceSettingsPanel.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Compile Include="src\Settings\WorkspaceSettingsPanel.xaml.cs">
       <DependentUpon>WorkspaceSettingsPanel.xaml</DependentUpon>
     </Compile>
-    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="src\Settings\WorkspaceTheme.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <AppxManifest Include="Package.appxmanifest">
       <SubType>Designer</SubType>
     </AppxManifest>
