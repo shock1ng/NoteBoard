@@ -1,0 +1,63 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="NoteBoard 安装程序" Width="480" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
+        FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#192535"
+        Background="#FFFFFF" UseLayoutRounding="True">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="MinWidth" Value="88"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="Background" Value="#EDF1F5"/>
+            <Setter Property="Foreground" Value="#192535"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Panel" CornerRadius="6" Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Panel" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Panel" Property="Opacity" Value="0.68"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Panel" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <StackPanel x:Name="Layout" Margin="28,26,28,24">
+        <DockPanel>
+            <Image x:Name="Logo" Height="52" Width="52" Margin="0,0,14,0"
+                   RenderOptions.BitmapScalingMode="HighQuality"/>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="NoteBoard" FontFamily="Segoe UI" FontSize="23" FontWeight="SemiBold"/>
+                <TextBlock Text="0.2.0   ·   Windows x64" FontFamily="Segoe UI" Foreground="#546376"/>
+            </StackPanel>
+        </DockPanel>
+        <Border Height="1" Background="#E5EAF0" Margin="0,22,0,20"/>
+        <TextBlock x:Name="Heading" TextWrapping="Wrap" FontSize="18" FontWeight="SemiBold"/>
+        <TextBlock x:Name="Detail" TextWrapping="Wrap" Foreground="#465568" LineHeight="23" Margin="0,8,0,0"/>
+        <StackPanel x:Name="Certificate" Margin="0,12,0,0" Visibility="Collapsed">
+            <TextBlock Text="证书 SHA-256" FontSize="12" Foreground="#546376"/>
+            <TextBox x:Name="Fingerprint" Background="#F1F5F9" Foreground="#243747" IsReadOnly="True"
+                     FontFamily="Consolas" FontSize="14" BorderThickness="0" Padding="8" Margin="0,4,0,0"/>
+        </StackPanel>
+        <ProgressBar x:Name="Progress" Visibility="Collapsed" Foreground="#116AC4" Background="#ECF2F7"
+                     BorderThickness="0" Height="4" Margin="0,16,0,0"/>
+        <DockPanel Margin="0,24,0,0" LastChildFill="False">
+            <Button x:Name="License" Content="第三方许可" Background="Transparent" Foreground="#215D9B"
+                    FontSize="12" MinWidth="0" Padding="0" Cursor="Hand" DockPanel.Dock="Left"/>
+            <Button x:Name="Action" Margin="10,0,0,0" Background="#0865BD" Foreground="White" DockPanel.Dock="Right"/>
+            <Button x:Name="Cancel" Content="取消" IsCancel="True" DockPanel.Dock="Right"/>
+        </DockPanel>
+    </StackPanel>
+</Window>

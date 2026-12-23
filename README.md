@@ -6,111 +6,32 @@ NoteBoard 就是其中一个。我把 OneNote 的笔记本、微软白板的自�
 
 ## 详细安装步骤
 
-**[下载 NoteBoard 0.2.0 完整安装包（Windows x64，约 7.7 MiB）](https://github.com/shock1ng/NoteBoard/releases/download/v0.2.0/NoteBoard-0.2.0-x64.zip)** · [查看所有版本](https://github.com/shock1ng/NoteBoard/releases)
+**[下载 NoteBoard 0.2.0 · Setup.exe（x64，7.8 MiB）](https://github.com/shock1ng/NoteBoard/releases/download/v0.2.0/NoteBoard-0.2.0-x64-Setup.exe)** · [备用 ZIP](https://github.com/shock1ng/NoteBoard/releases/download/v0.2.0/NoteBoard-0.2.0-x64.zip) · [所有版本](https://github.com/shock1ng/NoteBoard/releases)
 
-**从旧版升级**：先保存并关闭 NoteBoard，备份重要资料。解压安装包后双击 `.msix`，选择“更新”。不要先卸载或重置旧版，以免丢失本地笔记。
+适用系统：Windows 11 或 Windows 10 版本 2004 及以上，x64 处理器。**只下载一个文件即可**，EXE 已包含 UWP 应用和所需运行库。
 
-首次安装按下面的顺序操作：**确认系统 → 下载并解压 → 核对文件 → 导入证书 → 安装并打开 NoteBoard**。不用下载源码，也不用安装 Visual Studio。
+1. **下载** → 点击上方 **Setup.exe** → 浏览器按 `Ctrl + J` → **在文件夹中显示**。
+2. **打开** → [核对文件](docs/安装说明.md#核对文件) → 双击 `NoteBoard-0.2.0-x64-Setup.exe`。
+3. **安装** → 点击 **安装**。已有旧版？先保存、备份并关闭 NoteBoard → 点击 **更新**，不用卸载。
+4. **首次授权** → 确认是刚才发起的管理员请求 → **是** → 核对下方证书 → **信任证书**。已信任会跳过。
+5. **启动** → 点击 **打开 NoteBoard** → 右上角 **设置** → 确认版本为 `0.2.0`。
 
-### 第一步：确认电脑适用
+> 自签名发布者：**Johnnyboard PDF**。信任后，本机所有账户也会信任此证书签名的其他软件。请核对以下两行 SHA-256，不一致或不确定时点 **取消**。
+>
+> `873DC7142415B1541685638FFD999A6A`<br>
+> `511A94898AF717B3925BDFB2C26432F8`
 
-1. 按 `Win + I` 打开 Windows 设置，进入 **系统 → 关于**，在“设备规格”下找到 **系统类型**。
-2. 如果显示“64 位操作系统，基于 x64 的处理器”，就可以用这个安装包。部分 Surface 使用 ARM 处理器，请以这里的结果为准。本次只提供 x64 包，没有单独的 ARM64 或 32 位安装包。
-3. 按 `Win + R`，输入 `winver` 并回车。需要 Windows 11，或 Windows 10 版本 2004（内部版本 19041）及以上。
-4. 本版使用自签名证书，首次导入需要本机管理员授权。如果是学校或单位管理的电脑，请先确认允许安装非商店应用。
+<details>
+<summary>使用 ZIP 手动安装</summary>
 
-### 第二步：下载并全部解压
+1. **下载备用 ZIP** → 右键 → **全部解压** → **提取**。
+2. [核对文件](docs/安装说明.md#核对文件) → 双击 `NoteBoard.cer` → **安装证书** → **本地计算机** → **下一步**。
+3. **将所有的证书都放入下列存储** → **浏览** → **受信任人** → **确定** → **下一步** → **完成**。
+4. 双击 `NoteBoard-0.2.0-x64.msix` → **安装** 或 **更新** → **启动**。
 
-1. 点上方的下载链接。也可以到 [0.2.0 发布页](https://github.com/shock1ng/NoteBoard/releases/tag/v0.2.0)，展开页面底部的 **Assets（附件）**，选择 `NoteBoard-0.2.0-x64.zip`。
-2. `Source code (zip)` 和 `Source code (tar.gz)` 是源码，`SHA256SUMS.txt` 是校验文件。**安装只需下载文件名中带 `x64` 的 ZIP。**
-3. 在浏览器中按 `Ctrl + J` 打开下载记录，找到刚下载的文件，点“在文件夹中显示”。右键点击 ZIP，选择 **全部解压**，再点 **提取**。不要直接在压缩包预览窗口里安装。
-4. 打开解压后的文件夹。请把以下文件保留在一起，尤其不要单独拖走 `.msix` 文件。
+</details>
 
-| 解压后看到的内容 | 用途 |
-| --- | --- |
-| `NoteBoard.cer` | 用来核对并信任发布者的公开证书 |
-| `NoteBoard-0.2.0-x64.msix` | 真正的应用安装包，不需要找 `setup.exe` |
-| `Dependencies` | 三个微软运行库，缺少依赖时使用 |
-| `安装说明.txt`、`Markdig.txt` | 离线安装说明和第三方许可 |
-
-如果看不到 `.cer`、`.msix` 等后缀，在 Windows 11 的资源管理器中选择 **查看 → 显示 → 文件扩展名**；Windows 10 则在 **查看** 选项卡中勾选 **文件扩展名**。
-
-### 第三步：核对下载的文件
-
-> 信任这张证书也意味着信任用同一证书签名的其他软件。请确认文件来自 `github.com/shock1ng/NoteBoard`，并且你信任发布者后再继续。下面的命令只读取文件，不会安装软件或更改证书。
-
-1. 在能看到 `NoteBoard.cer` 和 `.msix` 的文件夹里，按 `Alt + D` 选中资源管理器的**地址栏**，输入 `powershell` 并回车。不要输入到右边的搜索框里。
-2. 将下面两行命令依次粘贴到打开的 Windows PowerShell 窗口，每行按一次回车。
-
-```powershell
-(Get-FileHash -LiteralPath '.\NoteBoard.cer' -Algorithm SHA256).Hash
-(Get-FileHash -LiteralPath '.\NoteBoard-0.2.0-x64.msix' -Algorithm SHA256).Hash
-```
-
-3. 对照下表核对两行结果。第一行是证书，第二行是安装包。字母大小写不影响结果。**只要有一处不同，就停止安装，重新从发布页下载。** 如果提示“找不到路径”，请确认已经解压，并在正确的文件夹内打开 PowerShell。
-
-| 文件 | 0.2.0 的 SHA-256 校验值 |
-| --- | --- |
-| `NoteBoard.cer` | `873DC7142415B1541685638FFD999A6A511A94898AF717B3925BDFB2C26432F8` |
-| `NoteBoard-0.2.0-x64.msix` | `C36BAA300CCDC86FF8B18D5CB25BF2932C944B2232B58A588BBD0A8A40DF37D6` |
-| `NoteBoard-0.2.0-x64.zip`（完整压缩包，供额外核对） | `57633481B3CB76EA36F1BBA3D9AD0B6B9AC14E04E05B2C1C3E6579DCFC675926` |
-
-### 第四步：首次安装时导入证书
-
-如果这台电脑已经信任**同一张证书**，可直接到第五步。第一次安装时，建议先关掉已经打开的应用安装窗口，再按下面的顺序操作。
-
-1. 双击 `NoteBoard.cer`。在“常规”页确认“颁发给”和“颁发者”都是 **Johnnyboard PDF**。这是 NoteBoard 沿用的签名名称。首次导入前，Windows 可能提示这张证书尚未受信任。
-2. 点击 **安装证书**，在“证书导入向导”中选择 **本地计算机**，不要选“当前用户”，然后点击 **下一步**。
-3. 如果弹出“用户账户控制”，确认是刚才发起的证书导入操作，再选择 **是**。如果要求管理员凭据而你没有，请让电脑管理员协助。
-4. 在“证书存储”页面，选中 **将所有的证书都放入下列存储**，再点右侧的 **浏览**。
-5. 在列表中选择 **受信任人（Trusted People）**，点 **确定**。有些中文说明也把它称为“受信任的人员”。不要选“受信任的根证书颁发机构”或“受信任的发布者”。
-6. 回到向导后，确认“证书存储”显示的是刚才选择的位置。点 **下一步 → 完成**。看到“导入成功”后，点 **确定** 并关闭证书窗口。
-
-### 第五步：安装并确认版本
-
-1. 回到解压目录，双击 **`NoteBoard-0.2.0-x64.msix`**。这次打开的是 Windows 的“应用安装程序”，不是证书向导。
-2. 核对应用名 **NoteBoard**，点击 **安装**。如果已装有兼容的旧版本，按钮可能显示 **更新**。不必先卸载旧版。
-3. 等进度条完成后，点击 **启动**。如果窗口已关闭，按 `Win` 键，在开始菜单搜索 `NoteBoard` 并打开。
-4. 点击 NoteBoard 右上角的齿轮，在设置面板底部确认显示 **版本 0.2.0**。Windows 安装窗口中的 **1.4.53.0** 是程序包版本，两者对应同一次发布。
-5. 点击左侧“项目”旁的 **＋ → 新建笔记本**，试着在横线上单击并打字。能正常输入就可以开始使用了。
-
-### 双击没反应或提示缺少运行库怎么办？
-
-**已经安装成功的用户可以跳过这一节。** 如果 Windows 询问用什么应用打开 `.msix`，或者错误信息中出现缺少 `Microsoft.VCLibs`、`Microsoft.NET.Native.Framework` 或 `Microsoft.NET.Native.Runtime`，可以从解压目录一次安装主程序和依赖。
-
-1. 确认第三、四步已经完成，且 `Dependencies` 文件夹和 `.msix` 文件在同一层。**不要进入 `Dependencies` 文件夹。**
-2. 在当前文件夹地址栏输入 `powershell` 并回车。使用平时登录 Windows 的账户即可，不需要以其他管理员账户运行。
-3. 将下面整段命令一起粘贴，按回车执行。命令只使用压缩包中自带的四个安装文件，不会自动导入证书。
-
-```powershell
-$deps = @(
-    '.\Dependencies\Microsoft.VCLibs.x64.14.00.appx'
-    '.\Dependencies\Microsoft.NET.Native.Framework.2.2.appx'
-    '.\Dependencies\Microsoft.NET.Native.Runtime.2.2.appx'
-)
-Add-AppxPackage -Path '.\NoteBoard-0.2.0-x64.msix' -DependencyPath $deps
-```
-
-4. 等待命令执行完毕。如果没有红色报错，窗口回到 `PS ...>` 提示符，就按第五步从开始菜单打开应用。也可以运行下面的命令检查当前账户下的安装状态：
-
-```powershell
-Get-AppxPackage -Name JohnnyboardPDF | Select-Object Name, Version, Status
-```
-
-本版应显示 `JohnnyboardPDF`、`1.4.53.0` 和 `Ok`。如果没有任何结果，说明当前账户下没有查到该应用。
-
-### 常见安装问题
-
-| 看到的提示 | 如何处理 |
-| --- | --- |
-| 解压后只有 `.sln`、`src` 或 `Assets` | 这是源码。回到第二步，下载 `NoteBoard-0.2.0-x64.zip`。 |
-| 发布者不受信任，或 `0x800B0109` | 按 `Win + R`，输入 `certlm.msc` 并回车，展开“受信任人 → 证书”，查看是否有 `Johnnyboard PDF`。如果之前导入到了“当前用户”，请按第四步重新导入到“本地计算机”。 |
-| `0x80073CF3` | 查看错误详情。如果缺少框架，使用上面的依赖安装命令；如果提示架构不符，重新检查第一步；如果提示包冲突，先核对已安装版本。 |
-| 文件正在使用，或 `0x80073D02` | 保存工作并关闭 NoteBoard 及错误提示中列出的应用，再重试。 |
-| 已安装更高版本，或 `0x80073D06` | 电脑上已有更新的版本。无需降级，也不要为此卸载或重置应用，以免丢失本地笔记。 |
-| 设备策略阻止安装 | 请联系设备管理员。不要关闭安全防护或绕过组织策略。 |
-
-仍有问题可以[提交反馈](https://github.com/shock1ng/NoteBoard/issues)，附上 Windows 版本、系统类型、出错步骤和错误代码。截图前请遮住个人文件路径和笔记内容。也可查阅微软的 [MSIX 安装故障排查](https://learn.microsoft.com/zh-cn/windows/msix/msix-troubleshooting-guide)。
+[检查系统、核对 SHA-256、处理安装报错](docs/安装说明.md) · [查看 0.2.0 发布页](https://github.com/shock1ng/NoteBoard/releases/tag/v0.2.0)
 
 ## 横线笔记本
 
@@ -191,6 +112,7 @@ MSBuild.exe .\JohnnyboardPdf.csproj /restore /m /p:Configuration=Release /p:Plat
 | [src/Pdf](src/Pdf) | PDF 加载、连续排版、批注存储、最近文档与导出 |
 | [src/Storage](src/Storage) | 项目索引、缩略图、资料库迁移和备份恢复 |
 | [src/Settings](src/Settings) | 设置面板和配色主题 |
+| [installer](installer) | x64 中文安装器、构建脚本和离屏测试，独立于 UWP 项目 |
 | [Brand](Brand)、[Assets](Assets) | 标志原图和生成脚本、应用包使用的图标 |
 
 项目使用 `Microsoft.NETCore.UniversalWindowsPlatform 6.2.14` 和 `Markdig 0.38.0`。参见 [Markdig 第三方许可原文](docs/third-party/Markdig.txt)。
