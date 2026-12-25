@@ -12,8 +12,29 @@ namespace JohnnyboardPdf
     {
         private Task storageStartup;
 
-        internal Task PrepareStorageAsync() => storageStartup ?? (storageStartup = WorkspaceStorage.HasSelection
-            ? RunActionAsync(RestoreStorageAsync, "无法打开数据文件夹") : Task.CompletedTask);
+        internal Task PrepareStorageAsync() => storageStartup ?? (storageStartup =
+            RunActionAsync(PrepareLibraryAsync, "无法打开数据文件夹"));
+
+        private async Task PrepareLibraryAsync()
+        {
+            if (WorkspaceStorage.HasSelection)
+            {
+                await RestoreStorageAsync();
+                return;
+            }
+            var notice = await WorkspaceStorage.EnsureDefaultAsync(creativeLibrary, projects);
+            RefreshProjects();
+            if (notice == null)
+                return;
+            StatusText.Text = notice.Message;
+            if (notice.Alert)
+                await new ContentDialog
+                {
+                    XamlRoot = XamlRoot, RequestedTheme = RequestedTheme, Title = "数据仍在本机应用数据中",
+                    Content = new TextBlock { Text = notice.Message, TextWrapping = TextWrapping.Wrap },
+                    CloseButtonText = "知道了"
+                }.ShowAsync();
+        }
 
         private async Task RestoreStorageAsync()
         {
@@ -127,7 +148,7 @@ namespace JohnnyboardPdf
             if (selected == null)
             {
                 title = "恢复默认保存位置？";
-                description = "将打开原来的本机资料库。自定义文件夹中的项目和批注会保留，不会合并到本机。";
+                description = "将打开「文档」中的 NoteBoardData 资料库。自定义文件夹中的项目和批注会保留，不会合并。";
                 command = "恢复默认";
             }
             else
@@ -166,6 +187,7 @@ namespace JohnnyboardPdf
 
         private async Task SwitchStorageAsync(StorageFolder selected, StorageFolder existing)
         {
+            string defaultNotice = null;
             await creativeSaveGate.WaitAsync();
             try
             {
@@ -201,6 +223,16 @@ namespace JohnnyboardPdf
                 creativeSaveGate.Release();
             }
 
+            // Select(null) clears the token, so the managed default library has to be
+            // resolved again. Without this the app would fall back to package storage and
+            // appear to lose everything the user just had open.
+            if (selected == null)
+            {
+                var notice = await WorkspaceStorage.EnsureDefaultAsync(creativeLibrary, projects, adoptOnly: true);
+                if (notice != null)
+                    defaultNotice = notice.Message;
+            }
+
             // Drop all page and preview caches before opening the new library.
             previewGeneration++;
             renderRevision++;
@@ -220,7 +252,9 @@ namespace JohnnyboardPdf
             ProjectList.ItemsSource = null;
             ApplicationData.Current.LocalSettings.Values.Remove(LastWorkspaceSetting);
             ShowHome();
-            StatusText.Text = selected == null ? "已恢复默认保存位置。" : "保存位置：" + WorkspaceStorage.DisplayPath(WorkspaceStorage.Root);
+            StatusText.Text = defaultNotice ?? (selected == null
+                ? "已恢复默认保存位置：" + WorkspaceStorage.DisplayPath(WorkspaceStorage.Root)
+                : "保存位置：" + WorkspaceStorage.DisplayPath(WorkspaceStorage.Root));
         }
 
         private void Theme_Click(object sender, RoutedEventArgs e)

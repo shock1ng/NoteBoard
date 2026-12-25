@@ -13,14 +13,7 @@ namespace JohnnyboardPdf
 {
     public sealed partial class MainPage
     {
-        private void BackupMenu_Click(object sender, RoutedEventArgs e)
-        {
-            var menu = new MenuFlyout { XamlRoot = XamlRoot };
-            AddBackupCommands(menu);
-            menu.ShowAt(InkBackupButton);
-        }
-
-        private void AddBackupCommands(MenuFlyout menu)
+        private void AddBackupCommands(MenuFlyoutSubItem menu)
         {
             var current = new MenuFlyoutItem
             {

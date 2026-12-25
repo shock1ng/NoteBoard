@@ -120,6 +120,14 @@
                                 <Setter Target="Wash.Opacity" Value="0.9"/>
                             </VisualState.Setters>
                         </VisualState>
+                        <!-- Without CheckedDisabled the state machine cannot leave Checked, so a
+                             checked toggle kept its full-strength look while actions were busy. -->
+                        <VisualState x:Name="CheckedDisabled">
+                            <VisualState.Setters>
+                                <Setter Target="Wash.Opacity" Value="0.5"/>
+                                <Setter Target="Root.Opacity" Value="0.4"/>
+                            </VisualState.Setters>
+                        </VisualState>
                     </VisualStateGroup>
                     <VisualStateGroup x:Name="FocusStates">
                         <VisualState x:Name="Focused">
@@ -128,6 +136,7 @@
                             </VisualState.Setters>
                         </VisualState>
                         <VisualState x:Name="Unfocused"/>
+                        <VisualState x:Name="PointerFocused"/>
                     </VisualStateGroup>
                 </VisualStateManager.VisualStateGroups>
             </Border>
@@ -147,6 +156,66 @@
             <Setter Property="UseSystemFocusVisuals" Value="False"/>
             <Setter Property="Template" Value="{StaticResource ChromeButtonTemplate}"/>
         </Style>
+        <!-- The auto save badge shares SaveButton's 38px cell, so it cannot reuse the chrome
+             button template: that wash would paint over the save glyph. Feedback lands on the
+             track instead, and every state is spelled out because the toggle is checked. -->
+        <ControlTemplate x:Key="AutoSaveBadgeTemplate" TargetType="ToggleButton">
+            <Grid x:Name="BadgeRoot" Background="Transparent" Control.IsTemplateFocusTarget="True">
+                <VisualStateManager.VisualStateGroups>
+                    <VisualStateGroup x:Name="CommonStates">
+                        <VisualState x:Name="Normal"/>
+                        <VisualState x:Name="PointerOver">
+                            <VisualState.Setters>
+                                <Setter Target="AutoSaveTrack.BorderBrush" Value="{StaticResource MutedBrush}"/>
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="Pressed">
+                            <VisualState.Setters>
+                                <Setter Target="BadgeRoot.Opacity" Value="0.7"/>
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="Disabled">
+                            <VisualState.Setters>
+                                <Setter Target="BadgeRoot.Opacity" Value="0.4"/>
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="Checked"/>
+                        <VisualState x:Name="CheckedPointerOver">
+                            <VisualState.Setters>
+                                <Setter Target="AutoSaveTrack.BorderBrush" Value="{StaticResource OnAccentBrush}"/>
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="CheckedPressed">
+                            <VisualState.Setters>
+                                <Setter Target="BadgeRoot.Opacity" Value="0.7"/>
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="CheckedDisabled">
+                            <VisualState.Setters>
+                                <Setter Target="BadgeRoot.Opacity" Value="0.4"/>
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="Indeterminate"/>
+                        <VisualState x:Name="IndeterminatePointerOver"/>
+                        <VisualState x:Name="IndeterminatePressed"/>
+                        <VisualState x:Name="IndeterminateDisabled"/>
+                    </VisualStateGroup>
+                    <VisualStateGroup x:Name="FocusStates">
+                        <VisualState x:Name="Unfocused"/>
+                        <VisualState x:Name="PointerFocused"/>
+                        <VisualState x:Name="Focused">
+                            <VisualState.Setters>
+                                <Setter Target="BadgeFocus.Opacity" Value="1"/>
+                            </VisualState.Setters>
+                        </VisualState>
+                    </VisualStateGroup>
+                </VisualStateManager.VisualStateGroups>
+                <Border x:Name="BadgeFocus" CornerRadius="4" Opacity="0" IsHitTestVisible="False"
+                        BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"/>
+                <ContentPresenter Content="{TemplateBinding Content}" Padding="{TemplateBinding Padding}"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+        </ControlTemplate>
         <Style x:Key="WorkspaceModeButton" TargetType="Button">
             <Setter Property="MinWidth" Value="72"/>
             <Setter Property="Height" Value="38"/>
@@ -295,6 +364,13 @@
         <KeyboardAccelerator Key="Y" Modifiers="Control" Invoked="Redo_Invoked"/>
         <KeyboardAccelerator Key="F11" Invoked="FullScreen_Invoked"/>
         <KeyboardAccelerator Key="S" Modifiers="Control" Invoked="Save_Invoked"/>
+        <KeyboardAccelerator Key="O" Modifiers="Control" Invoked="NotebookKey_Invoked"/>
+        <KeyboardAccelerator Key="N" Modifiers="Control" Invoked="NotebookKey_Invoked"/>
+        <KeyboardAccelerator Key="P" Modifiers="Control" Invoked="NotebookKey_Invoked"/>
+        <KeyboardAccelerator Key="S" Modifiers="Control,Shift" Invoked="NotebookKey_Invoked"/>
+        <KeyboardAccelerator Key="F" Modifiers="Control,Shift" Invoked="NotebookKey_Invoked"/>
+        <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="NotebookKey_Invoked"/>
+        <KeyboardAccelerator Key="H" Modifiers="Control" Invoked="NotebookKey_Invoked"/>
     </Page.KeyboardAccelerators>
     <Grid Background="{StaticResource FrameBrush}">
         <Grid.RowDefinitions>
@@ -344,13 +420,25 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel x:Name="ChromeLeft" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <Button x:Name="FileButton" Style="{StaticResource IconButton}" Width="74" Height="34"
+                            Background="{StaticResource SubtleBrush}" Click="FileButton_Click"
+                            AutomationProperties.Name="文件" ToolTipService.ToolTip="文件 (Alt+F)">
+                        <Button.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="F" Modifiers="Menu"/>
+                        </Button.KeyboardAccelerators>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="文件" FontSize="14" FontWeight="SemiBold"/>
+                            <FontIcon Glyph="&#xE70D;" FontSize="10"/>
+                        </StackPanel>
+                    </Button>
                     <ToggleButton x:Name="ProjectsToggle" Width="38" Height="38" Padding="0"
                                   Style="{StaticResource ChromeToggle}" Click="ProjectsToggle_Click"
-                                  AutomationProperties.Name="项目" ToolTipService.ToolTip="显示或隐藏项目">
+                                  AutomationProperties.Name="资料库" ToolTipService.ToolTip="显示或隐藏资料库 (Ctrl+Shift+B)">
                         <ToggleButton.KeyboardAccelerators>
-                            <KeyboardAccelerator Key="B" Modifiers="Control"/>
+                            <KeyboardAccelerator Key="B" Modifiers="Control,Shift"/>
                         </ToggleButton.KeyboardAccelerators>
-                        <FontIcon Glyph="&#xE700;" FontSize="15"/>
+                        <Path Width="17" Height="15" Stretch="Fill" StrokeThickness="1.4" StrokeLineJoin="Round"
+                              Stroke="{Binding Foreground, ElementName=ProjectsToggle}" Data="M1,1 L17,1 17,15 1,15 Z M6,1 L6,15"/>
                     </ToggleButton>
                     <Button x:Name="HomeButton" Style="{StaticResource IconButton}" Click="Home_Click"
                             AutomationProperties.Name="欢迎页" ToolTipService.ToolTip="欢迎页">
@@ -386,62 +474,36 @@
                             AutomationProperties.Name="进入全屏" ToolTipService.ToolTip="进入全屏">
                         <FontIcon x:Name="FullScreenGlyph" Glyph="&#xE740;" FontSize="17"/>
                     </Button>
-                    <Button x:Name="ExportButton" Click="Export_Click" ToolTipService.ToolTip="导出带批注的副本"
-                            AutomationProperties.Name="导出带批注的副本" Style="{StaticResource IconButton}">
-                        <FontIcon Glyph="&#xE896;" FontSize="17"/>
-                    </Button>
-                    <Button x:Name="InkBackupButton" Click="BackupMenu_Click"
-                            ToolTipService.ToolTip="文件备份与恢复" AutomationProperties.Name="文件备份与恢复"
-                            Style="{StaticResource IconButton}">
-                        <FontIcon Glyph="&#xE8B7;" FontSize="17"/>
-                    </Button>
                     <Grid Width="38" Height="38" VerticalAlignment="Center">
                         <Button x:Name="SaveButton" Click="Save_Click"
                                 ToolTipService.ToolTip="保存 (Ctrl+S)" AutomationProperties.Name="保存"
                                 Style="{StaticResource IconButton}">
                             <FontIcon Glyph="&#xE74E;" FontSize="17" Margin="0,0,2,2"/>
                         </Button>
-                        <ToggleSwitch x:Name="AutoSaveBadge" IsOn="True" AutomationProperties.Name="自动保存"
+                        <!-- Declared after SaveButton so the badge draws on top of its corner.
+                             A ToggleButton keeps the click working: the old ToggleSwitch template
+                             had no SwitchThumb, so Tapped was never subscribed. -->
+                        <ToggleButton x:Name="AutoSaveBadge" Width="20" Height="16" Padding="0"
+                                      MinWidth="0" MinHeight="0"
                                       HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                      Width="20" Height="16" MinWidth="0" MinHeight="0">
-                            <ToggleSwitch.Template>
-                                <ControlTemplate TargetType="ToggleSwitch">
-                                    <Grid Background="Transparent" Control.IsTemplateFocusTarget="True">
-                                        <VisualStateManager.VisualStateGroups>
-                                            <VisualStateGroup x:Name="CommonStates">
-                                                <VisualState x:Name="Normal"/>
-                                                <VisualState x:Name="PointerOver">
-                                                    <VisualState.Setters>
-                                                        <Setter Target="Track.BorderBrush" Value="{StaticResource MutedBrush}"/>
-                                                    </VisualState.Setters>
-                                                </VisualState>
-                                                <VisualState x:Name="Pressed">
-                                                    <VisualState.Setters>
-                                                        <Setter Target="Track.Opacity" Value="0.75"/>
-                                                    </VisualState.Setters>
-                                                </VisualState>
-                                            </VisualStateGroup>
-                                            <VisualStateGroup x:Name="ToggleStates">
-                                                <VisualState x:Name="Off"/>
-                                                <VisualState x:Name="On">
-                                                    <VisualState.Setters>
-                                                        <Setter Target="Track.Background" Value="{StaticResource AccentBrush}"/>
-                                                        <Setter Target="Knob.Fill" Value="{StaticResource OnAccentBrush}"/>
-                                                        <Setter Target="Knob.HorizontalAlignment" Value="Right"/>
-                                                    </VisualState.Setters>
-                                                </VisualState>
-                                            </VisualStateGroup>
-                                        </VisualStateManager.VisualStateGroups>
-                                        <Border x:Name="Track" Width="18" Height="12" CornerRadius="6" Padding="2,0"
-                                                BorderBrush="{StaticResource FrameBrush}" BorderThickness="1"
-                                                Background="{StaticResource RuleBrush}">
-                                            <Ellipse x:Name="Knob" Width="6" Height="6" HorizontalAlignment="Left"
-                                                     Fill="{StaticResource MutedBrush}"/>
-                                        </Border>
-                                    </Grid>
-                                </ControlTemplate>
-                            </ToggleSwitch.Template>
-                        </ToggleSwitch>
+                                      Background="Transparent" IsChecked="True"
+                                      UseSystemFocusVisuals="False" Click="AutoSaveBadge_Click"
+                                      Template="{StaticResource AutoSaveBadgeTemplate}"
+                                      AutomationProperties.Name="自动保存">
+                            <!-- WorkspaceTheme mutates these palette brushes in place, so the
+                                 track and knob follow a theme switch on their own. -->
+                            <Border x:Name="AutoSaveTrack" Width="18" Height="12" CornerRadius="6"
+                                    Background="{StaticResource AccentBrush}"
+                                    BorderBrush="{StaticResource FrameBrush}" BorderThickness="1">
+                                <Ellipse x:Name="AutoSaveKnob" Width="6" Height="6" Margin="2,0"
+                                         HorizontalAlignment="Left"
+                                         Fill="{StaticResource OnAccentBrush}">
+                                    <Ellipse.RenderTransform>
+                                        <TranslateTransform x:Name="AutoSaveKnobShift" X="6"/>
+                                    </Ellipse.RenderTransform>
+                                </Ellipse>
+                            </Border>
+                        </ToggleButton>
                     </Grid>
                     <Button x:Name="CompactMenu" Click="CompactMenu_Click" Visibility="Collapsed"
                             ToolTipService.ToolTip="更多操作" AutomationProperties.Name="更多操作" Style="{StaticResource IconButton}">
@@ -460,17 +522,6 @@
         </Canvas>
         <!-- One control spans both rows so its named tools never cross a XAML namescope. -->
         <Grid x:Name="CreativePanel" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed">
-            <Grid x:Name="CreativeHeader" Visibility="Collapsed" Height="0">
-                <StackPanel x:Name="NotebookModes" Orientation="Horizontal" Spacing="2">
-                    <Button x:Name="NotebookWritingSwitch" Content="文稿" Style="{StaticResource WorkspaceModeButton}"
-                            Click="NotebookWriting_Click"/>
-                    <Button x:Name="NotebookDrawingSwitch" Content="手绘" Style="{StaticResource WorkspaceModeButton}"
-                            Click="NotebookDrawing_Click"/>
-                </StackPanel>
-                <TextBlock x:Name="CreativeKindLabel" VerticalAlignment="Center"
-                           Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
-            </Grid>
-            <ContentControl x:Name="NotebookHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
             <ContentControl x:Name="CreativeHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
         </Grid>
         <Grid x:Name="Workspace" Grid.Row="2" SizeChanged="Workspace_SizeChanged">
@@ -486,32 +537,46 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
                 <Grid Margin="3,0,1,0">
-                    <TextBlock Text="项目" VerticalAlignment="Center" Margin="0,0,42,0"
+                    <!-- Right margin reserves the two 38px buttons plus a 2px gap, so the title
+                         trims instead of sliding under them at narrow panel widths. -->
+                    <TextBlock Text="资料库" VerticalAlignment="Center" Margin="0,0,78,0"
                                FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis"/>
+                    <!-- New folder lives in the + menu only; a second button here repeated it. -->
+                    <Button Style="{StaticResource IconButton}" Click="BrowseMode_Click"
+                            HorizontalAlignment="Right" Margin="0,0,38,0"
+                            ToolTipService.ToolTip="切换文件树 / 文章列表" AutomationProperties.Name="切换文件树或文章列表">
+                        <FontIcon x:Name="BrowseIcon" Glyph="&#xE8FD;" FontSize="15"/>
+                    </Button>
                     <Button x:Name="AddProjectsButton" HorizontalAlignment="Right"
                             Style="{StaticResource IconButton}" ToolTipService.ToolTip="新建或添加项目"
                             AutomationProperties.Name="新建或添加项目" Background="{StaticResource SubtleBrush}" Foreground="{StaticResource AccentBrush}">
                         <Button.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                <MenuFlyoutItem Text="添加 PDF" Click="AddProjects_Click">
-                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEA90;"/></MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                                <MenuFlyoutSeparator/>
                                 <MenuFlyoutItem Text="新建笔记本" Click="NewNotebook_Click">
                                     <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE82D;"/></MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                                 <MenuFlyoutItem Text="新建画板" Click="NewBoard_Click">
                                     <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7C3;"/></MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
+                                <MenuFlyoutItem Text="新建文件夹…" Click="NewFolder_Click">
+                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8F4;"/></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutSeparator/>
+                                <MenuFlyoutItem Text="导入文档…" Click="ImportNotebook_Click">
+                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8E5;"/></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem Text="添加 PDF" Click="AddProjects_Click">
+                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEA90;"/></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                             </MenuFlyout>
                         </Button.Flyout>
                         <FontIcon Glyph="&#xE710;" FontSize="15"/>
                     </Button>
                 </Grid>
-                <TextBox x:Name="ProjectFilter" Grid.Row="1" PlaceholderText="查找项目" Height="36"
+                <TextBox x:Name="ProjectFilter" Grid.Row="1" PlaceholderText="搜索标题和全文" KeyDown="ProjectFilter_KeyDown" Height="36"
                          Style="{StaticResource ProjectTextInput}" Padding="10,0" FontSize="14"
                          Background="{StaticResource FrameBrush}" BorderThickness="1" BorderBrush="{StaticResource RuleBrush}" CornerRadius="6"
-                         TextChanged="ProjectFilter_TextChanged" AutomationProperties.Name="查找项目"/>
+                         TextChanged="ProjectFilter_TextChanged" AutomationProperties.Name="搜索标题和全文"/>
                 <ListView x:Name="ProjectList" Grid.Row="2" SelectionMode="Single" IsItemClickEnabled="True"
                           ItemClick="ProjectList_ItemClick" AutomationProperties.Name="项目"
                           ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -596,7 +661,7 @@
                     </ListView.ItemContainerStyle>
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:WorkspaceProject">
-                            <Grid Padding="7,3,4,3" ColumnSpacing="7">
+                            <Grid Padding="7,3,4,3" ColumnSpacing="7" Margin="{x:Bind Indent}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="30"/>
                                     <ColumnDefinition Width="*"/>

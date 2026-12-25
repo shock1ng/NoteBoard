@@ -13,6 +13,7 @@ namespace JohnnyboardPdf
     {
         private const int MinimumPreload = 1;
         private const int MaximumPreload = 5;
+        private string selectedTheme = "navy";
 
         public WorkspaceSettingsPanel()
         {
@@ -26,8 +27,7 @@ namespace JohnnyboardPdf
         internal bool LocationChanged { get; private set; }
         internal int PreloadPages { get; private set; }
         internal string StartupMode => StartupChoice.SelectedIndex == 1 ? "resume" : "home";
-        internal string ThemeId => LightChoice.IsChecked == true ? "light" :
-            GraphiteChoice.IsChecked == true ? "graphite" : "navy";
+        internal string ThemeId => selectedTheme;
         internal InkDockEdge DockEdge => Enum.TryParse((DockPosition.SelectedItem as ComboBoxItem)?.Tag as string,
             out InkDockEdge edge) ? edge : InkDockEdge.Left;
 
@@ -85,10 +85,11 @@ namespace JohnnyboardPdf
             PreloadPages = Math.Max(MinimumPreload, Math.Min(MaximumPreload, preload));
             ReadingMode.IsOn = continuous;
             AutoSaveSwitch.IsOn = autoSave;
-            SelectedFolder = WorkspaceStorage.Current?.Folder;
+            SelectedFolder = WorkspaceStorage.IsCustom ? WorkspaceStorage.Current.Folder : null;
             LocationChanged = false;
             UpdateLocation();
-            (theme == "light" ? LightChoice : theme == "graphite" ? GraphiteChoice : NavyChoice).IsChecked = true;
+            selectedTheme = theme == "light" || theme == "graphite" ? theme : "navy";
+            (selectedTheme == "light" ? LightChoice : selectedTheme == "graphite" ? GraphiteChoice : NavyChoice).IsChecked = true;
             DockPosition.SelectedIndex = (int)dock;
             StartupChoice.SelectedIndex = startupMode == "resume" ? 1 : 0;
             UpdatePreload();
@@ -97,9 +98,19 @@ namespace JohnnyboardPdf
         private void SetBrush(string key, Color color) =>
             ((SolidColorBrush)Resources[key]).Color = color;
 
+        private void ThemeChoice_Checked(object sender, RoutedEventArgs e)
+        {
+            if (sender == LightChoice)
+                selectedTheme = "light";
+            else if (sender == GraphiteChoice)
+                selectedTheme = "graphite";
+            else if (sender == NavyChoice)
+                selectedTheme = "navy";
+        }
+
         private void UpdateLocation()
         {
-            var folder = SelectedFolder ?? ApplicationData.Current.LocalFolder;
+            var folder = SelectedFolder ?? WorkspaceStorage.Root;
             string path = WorkspaceStorage.DisplayPath(folder);
             bool offline = SelectedFolder == null && !LocationChanged && WorkspaceStorage.HasSelection;
             string label = path;
@@ -109,10 +120,16 @@ namespace JohnnyboardPdf
                 label = path.Substring(0, first + 1) + "…" +
                     (last > first ? path.Substring(last) : path.Substring(path.Length - 32));
             }
-            LocationLabel.Text = offline ? "本机（外部目录未连接）" : SelectedFolder == null ? "本机应用数据（默认）" : label;
+            LocationLabel.Text = offline ? "本机（外部目录未连接）"
+                : SelectedFolder != null ? label
+                : WorkspaceStorage.IsDefault ? "文档中的 NoteBoardData（默认）"
+                : "本机应用数据（默认）";
             ToolTipService.SetToolTip(LocationLabel, path);
             Windows.UI.Xaml.Automation.AutomationProperties.SetName(LocationLabel, path);
+            // Resetting while already on the managed default library would move data back
+            // into package storage, so the action only appears for a custom folder.
             ResetLocation.Visibility = SelectedFolder != null || offline ? Visibility.Visible : Visibility.Collapsed;
+            LocationNote.Text = "PDF 原文件不随资料库保存，重装后需重新打开原 PDF，批注会自动接上。";
         }
 
         private async void ChooseLocation_Click(object sender, RoutedEventArgs e)
@@ -146,7 +163,7 @@ namespace JohnnyboardPdf
         private void ResetLocation_Click(object sender, RoutedEventArgs e)
         {
             SelectedFolder = null;
-            LocationChanged = WorkspaceStorage.Current != null || WorkspaceStorage.HasSelection;
+            LocationChanged = WorkspaceStorage.IsCustom;
             UpdateLocation();
         }
 

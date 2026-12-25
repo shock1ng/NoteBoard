@@ -111,13 +111,9 @@
       <DependentUpon>CreativeCanvas.xaml</DependentUpon>
     </Compile>
     <Compile Include="src\Canvas\InkSelectionGeometry.cs" />
-    <Page Include="src\Canvas\NotebookEditor.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
-    <Compile Include="src\Canvas\NotebookEditor.xaml.cs">
-      <DependentUpon>NotebookEditor.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="src\Shell\MainPage.Library.cs" />
+    <Compile Include="src\Shell\MainPage.Notebook.cs" />
+    <Compile Include="src\Canvas\CreativeCanvas.Document.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -151,6 +147,7 @@
   <ItemGroup>
     <Compile Include="src\Storage\WorkspaceBackup.cs" />
     <Compile Include="src\Storage\WorkspaceProjectLibrary.cs" />
+    <Compile Include="src\Storage\ProjectTree.cs" />
     <Compile Include="src\Storage\WorkspaceStorage.cs" />
   </ItemGroup>
 
@@ -180,7 +177,9 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NETCore.UniversalWindowsPlatform" Version="6.2.14" />
-    <PackageReference Include="Markdig" Version="0.38.0" />
+    <PackageReference Include="Microsoft.UI.Xaml" Version="2.8.7" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <Content Include="Assets\Notebook\**\*" />
   </ItemGroup>
 
   <Import Project="$(MSBuildExtensionsPath)\Microsoft\WindowsXaml\v$(VisualStudioVersion)\Microsoft.Windows.UI.Xaml.CSharp.targets" />

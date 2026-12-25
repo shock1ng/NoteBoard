@@ -4,8 +4,10 @@ using System.Threading.Tasks;
 using Windows.Storage;
 using Windows.UI.Core.Preview;
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Automation;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media;
 
 namespace JohnnyboardPdf
 {
@@ -13,7 +15,7 @@ namespace JohnnyboardPdf
     {
         private const string AutoSaveSetting = "AutoSave";
         private const string UnsavedChanges = "有未保存的更改。";
-        private static string ProjectSaved => WorkspaceStorage.Current == null ? "已保存到此设备。" : "已保存到自定义文件夹。";
+        private static string ProjectSaved => WorkspaceStorage.IsCustom ? "已保存到自定义文件夹。" : "已保存到此设备。";
         private bool autoSave = true;
         private bool closing;
 
@@ -27,24 +29,31 @@ namespace JohnnyboardPdf
                 && setting is bool enabled)
                 autoSave = enabled;
             UpdateAutoSaveBadge();
-            AutoSaveBadge.Toggled += AutoSaveBadge_Toggled;
             SystemNavigationManagerPreview.GetForCurrentView().CloseRequested += Window_CloseRequested;
         }
 
         private void UpdateAutoSaveBadge()
         {
-            AutoSaveBadge.IsOn = autoSave;
-            ToolTipService.SetToolTip(AutoSaveBadge, autoSave ? "自动保存已开启，点击关闭" : "自动保存已关闭，点击开启");
+            AutoSaveBadge.IsChecked = autoSave;
+            string state = autoSave ? "已开启，点击关闭" : "已关闭，点击开启";
+            ToolTipService.SetToolTip(AutoSaveBadge, "自动保存" + state);
+            AutomationProperties.SetName(AutoSaveBadge, "自动保存" + state);
+            AutoSaveTrack.Background = (Brush)Resources[autoSave ? "AccentBrush" : "RuleBrush"];
+            AutoSaveKnob.Fill = (Brush)Resources[autoSave ? "OnAccentBrush" : "MutedBrush"];
+            // Track 18 wide less two 1px borders leaves 16; the 6px knob sits 2px in from
+            // each edge, so the on position is 16 - 2 - 6 - 2 = 6.
+            AutoSaveKnobShift.X = autoSave ? 6 : 0;
         }
 
-        private async void AutoSaveBadge_Toggled(object sender, RoutedEventArgs e)
+        // ToggleButton flips IsChecked itself, so only the persistence has to run here.
+        private async void AutoSaveBadge_Click(object sender, RoutedEventArgs e)
         {
-            bool enabled = AutoSaveBadge.IsOn;
+            bool enabled = AutoSaveBadge.IsChecked == true;
             if (enabled == autoSave)
                 return;
 
             await RunActionAsync(() => SetAutoSaveAsync(enabled), "无法更改自动保存设置");
-            if (AutoSaveBadge.IsOn != autoSave)
+            if (AutoSaveBadge.IsChecked != autoSave)
                 UpdateAutoSaveBadge();
         }
 
@@ -71,7 +80,7 @@ namespace JohnnyboardPdf
                 args.Handled = true;
                 return;
             }
-            if (!HasUnsavedChanges && pendingProjectRename.IsCompleted)
+            if (activeCreative?.Kind != WorkspaceKind.Notebook && !HasUnsavedChanges && pendingProjectRename.IsCompleted)
                 return;
 
             var deferral = args.GetDeferral();
@@ -137,6 +146,7 @@ namespace JohnnyboardPdf
             }
             else if (activeCreative != null)
             {
+                await creativeCanvas.SyncBookAsync();
                 creativeCanvas.CommitPageTitle();
                 await SaveAndPreviewCreativeAsync();
                 StatusText.Text = ProjectSaved;
@@ -145,6 +155,8 @@ namespace JohnnyboardPdf
 
         private async Task<bool> PrepareToLeaveAsync()
         {
+            if (!autoSave && activeCreative != null)
+                await creativeCanvas.SyncBookAsync();
             if (!autoSave && HasUnsavedChanges)
             {
                 var result = await new ContentDialog

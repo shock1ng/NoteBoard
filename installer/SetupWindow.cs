@@ -1,15 +1,19 @@
 using System;
+using System.IO;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Markup;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Windows.Foundation;
+using Windows.Management.Deployment;
 
 [assembly: AssemblyTitle("NoteBoard 安装程序")]
 [assembly: AssemblyProduct("NoteBoard")]
-[assembly: AssemblyVersion("0.2.0.0")]
-[assembly: AssemblyInformationalVersion("0.2.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyInformationalVersion("0.3.0")]
 
 namespace NoteBoard.Setup
 {
@@ -19,7 +23,14 @@ namespace NoteBoard.Setup
         private readonly Button action;
         private readonly Button cancel;
         private readonly ProgressBar progress;
+        private readonly DispatcherTimer watchdog;
+        private Payload payload;
+        // A field, not a local: this object outlives the wait, so the operation and its native COM
+        // references stay reachable and PackageManager still delivers the completion callback.
+        private IAsyncOperationWithProgress<DeploymentResult, DeploymentProgress> install;
         private bool busy;
+        private bool launch;
+        private bool settled;
 
         internal SetupWindow()
         {
@@ -33,7 +44,15 @@ namespace NoteBoard.Setup
             action = (Button)Window.FindName("Action");
             cancel = (Button)Window.FindName("Cancel");
             progress = (ProgressBar)Window.FindName("Progress");
-            Window.Closing += (_, e) => e.Cancel = busy;
+            watchdog = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+            watchdog.Tick += Watch;
+            Window.Closing += (_, __) =>
+            {
+                watchdog.Stop();
+                // Windows keeps deploying after the window goes away, so leave the package it is reading.
+                if (install != null && install.Status == AsyncStatus.Started) payload?.Retain();
+                busy = false;
+            };
         }
 
         private void Display(string title, string detail, string button = null, bool working = false)
@@ -44,10 +63,41 @@ namespace NoteBoard.Setup
             ((Button)Window.FindName("License")).IsEnabled = !working;
             progress.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
             progress.IsIndeterminate = working;
-            cancel.IsEnabled = !working;
+            cancel.IsEnabled = true;
             cancel.Content = button == null && !working ? "关闭" : "取消";
             action.Content = button;
             action.Visibility = button == null ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        // Independent of the await: the registered package is what actually decides success.
+        private void Watch(object sender, EventArgs e)
+        {
+            if (settled) { watchdog.Stop(); return; }
+            try
+            {
+                if (Deployment.Inspect() == Plan.Current) Succeed();
+                else if (install != null && install.Status == AsyncStatus.Error)
+                    Fail(install.ErrorCode ?? new InvalidDataException("Windows 未能完成部署。"));
+            }
+            catch (Exception ex) { Fail(ex); }
+        }
+
+        private void Succeed()
+        {
+            if (settled) return;
+            settled = true;
+            watchdog.Stop();
+            launch = true;
+            Display("安装完成", "也可在开始菜单搜索 NoteBoard。", "打开 NoteBoard");
+            cancel.Content = "完成";
+        }
+
+        private void Fail(Exception ex)
+        {
+            if (settled) return;
+            settled = true;
+            watchdog.Stop();
+            Display(launch ? "未能打开应用" : "安装未完成", Explain(ex), "重试");
         }
 
         internal void ShowPlan(Plan plan, bool trusted)
@@ -61,7 +111,7 @@ namespace NoteBoard.Setup
                     Display("已有更新版本", "无需降级。请从开始菜单打开 NoteBoard。");
                     break;
                 case Plan.Current:
-                    Display("已安装 NoteBoard 0.2.0", "当前账户已安装此版本，无需重复安装。", "打开 NoteBoard");
+                    Display("已安装 NoteBoard 0.3.0", "当前账户已安装此版本，无需重复安装。", "打开 NoteBoard");
                     cancel.Content = "关闭";
                     break;
                 default:
@@ -114,6 +164,7 @@ namespace NoteBoard.Setup
 
         internal void Run(Payload payload)
         {
+            this.payload = payload;
             var plan = Deployment.Inspect();
             using (var cert = payload.Certificate()) ShowPlan(plan, Deployment.Trusted(cert));
             string license = payload.License();
@@ -121,7 +172,7 @@ namespace NoteBoard.Setup
             {
                 new Window
                 {
-                    Owner = Window, Title = "Markdig · 第三方许可", Width = 540, Height = 420,
+                    Owner = Window, Title = "第三方许可", Width = 540, Height = 420,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner,
                     Content = new TextBox
                     {
@@ -130,7 +181,7 @@ namespace NoteBoard.Setup
                     }
                 }.ShowDialog();
             };
-            bool launch = plan == Plan.Current;
+            launch = plan == Plan.Current;
             action.Click += async (_, __) =>
             {
                 if (busy) return;
@@ -144,28 +195,35 @@ namespace NoteBoard.Setup
                         Window.Close();
                         return;
                     }
+                    settled = false;
                     using (var cert = payload.Certificate())
                     {
                         if (!Deployment.Trusted(cert))
                         {
                             Display("等待确认", "请在系统提示中确认授权，然后核对发布证书。", working: true);
-                            await Task.Run(Deployment.RequestTrust);
+                            // The elevation prompt owns the foreground; keep this window pumping messages.
+                            var trust = Task.Run(Deployment.RequestTrust);
+                            GC.KeepAlive(trust);
+                            await trust;
                         }
                     }
                     Display("正在安装 NoteBoard", "Windows 正在为当前账户部署应用，请稍候。", working: true);
-                    await Task.Run(() => Deployment.InstallAsync(payload));
-                    launch = true;
-                    Display("安装完成", "也可在开始菜单搜索 NoteBoard。", "打开 NoteBoard");
-                    cancel.Content = "完成";
+                    install = Deployment.BeginInstall(payload);
+                    watchdog.Start();
+                    var pending = install.AsTask();
+                    DeploymentResult result;
+                    try { result = await pending; }
+                    finally { GC.KeepAlive(install); GC.KeepAlive(pending); }
+                    Deployment.VerifyInstall(result);
+                    Succeed();
                 }
                 catch (OperationCanceledException)
                 {
+                    settled = true;
+                    watchdog.Stop();
                     Display("已取消", "本次操作已停止。请在准备好后重试。", "重试");
                 }
-                catch (Exception ex)
-                {
-                    Display(launch ? "未能打开应用" : "安装未完成", Explain(ex), "重试");
-                }
+                catch (Exception ex) { Fail(ex); }
             };
             Window.ShowDialog();
         }

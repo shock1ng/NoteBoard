@@ -28,14 +28,12 @@ namespace JohnnyboardPdf
         private readonly DispatcherTimer creativeSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
         private readonly DispatcherTimer resumeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         private WorkspaceProject activeCreative;
-        private NotebookEditor notebookEditor;
         private CreativeCanvas creativeCanvas;
         private int creativeRevision;
         private int savedCreativeRevision;
         private int previewGeneration;
         private bool startupHandled;
         private bool showingPdf;
-        private bool notebookDrawing;
         private bool creativePreviewDirty;
         private WorkspaceProject projectBeingRenamed;
         private TextBox activeProjectNameEditor;
@@ -73,8 +71,7 @@ namespace JohnnyboardPdf
                         }
                         else
                         {
-                            bool drawing = last.TryGetValue("drawing", out var state) && state is bool valueDrawing && valueDrawing;
-                            await OpenCreativeAsync(entry, drawing);
+                            await OpenCreativeAsync(entry);
                         }
                     }
                     catch (Exception)
@@ -128,44 +125,29 @@ namespace JohnnyboardPdf
                 value["y"] = Viewer.VerticalOffset;
                 value["fit"] = fitting;
             }
-            else
-            {
-                value["drawing"] = notebookDrawing;
-            }
             ApplicationData.Current.LocalSettings.Values[LastWorkspaceSetting] = value;
         }
 
         private WorkspaceProject[] ProjectEntries() => projects.GetEntries().Select(pdf => new WorkspaceProject(pdf))
             .Concat(creativeLibrary.GetEntries()).ToArray();
 
-        private void RefreshProjects()
-        {
-            if (!layoutReady)
-                return;
-            string query = ProjectFilter.Text.Trim();
-            var compare = CultureInfo.CurrentCulture.CompareInfo;
-            var entries = ProjectEntries().Where(entry => query.Length == 0 ||
-                compare.IndexOf(entry.Name, query, CompareOptions.IgnoreCase) >= 0 ||
-                (entry.Pdf != null && compare.IndexOf(entry.Pdf.FileName, query, CompareOptions.IgnoreCase) >= 0) ||
-                compare.IndexOf(entry.Subtitle, query, CompareOptions.IgnoreCase) >= 0)
-                .OrderBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase)
-                .ThenBy(entry => entry.Subtitle, StringComparer.CurrentCultureIgnoreCase).ToArray();
-            if (ProjectList.ItemsSource is WorkspaceProject[] current && current.Length == entries.Length &&
-                current.Zip(entries, (a, b) => a.Key == b.Key && a.Name == b.Name && a.Subtitle == b.Subtitle).All(equal => equal))
-                entries = current;
-            else
-                ProjectList.ItemsSource = entries;
-            ProjectList.SelectedItem = entries.FirstOrDefault(entry => entry.Key == CurrentProjectKey);
-            ProjectEmpty.Visibility = entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            ProjectEmpty.Text = query.Length == 0 ? "暂无项目" : "未找到匹配的项目";
-        }
-
-        private void ProjectFilter_TextChanged(object sender, TextChangedEventArgs e) => RefreshProjects();
-
         private async void ProjectList_ItemClick(object sender, ItemClickEventArgs e)
         {
             if (!(e.ClickedItem is WorkspaceProject entry) || busy)
                 return;
+            await OpenProjectRowAsync(entry);
+        }
+
+        private async Task OpenProjectRowAsync(WorkspaceProject entry)
+        {
+            if (entry.IsFolder)
+            {
+                if (!collapsedFolders.Add(entry.Id)) collapsedFolders.Remove(entry.Id);
+                if (ProjectFilter.Text.Length > 0) RevealFolder(entry.Id);
+                RefreshProjects();
+                return;
+            }
+            string term = quickOpen ? "" : ProjectFilter.Text.Trim();
             await RunActionAsync(async () =>
             {
                 if (entry.Kind == WorkspaceKind.Pdf)
@@ -173,6 +155,12 @@ namespace JohnnyboardPdf
                 else
                     await OpenCreativeAsync(entry);
             }, entry.Kind == WorkspaceKind.Pdf ? OpenPdfError : "无法打开项目");
+            if (entry.Key == CurrentProjectKey && term != "")
+            {
+                if (entry.MatchPage.HasValue) await NavigateAsync(entry.MatchPage.Value);
+                else creativeCanvas?.ShowSearchHit(term);
+            }
+            if (quickOpen) RevealFolder(entry.ParentId);
             RefreshProjects();
         }
 
@@ -201,7 +189,7 @@ namespace JohnnyboardPdf
 
         private void RefreshRecentProjects()
         {
-            var recent = ProjectEntries().OrderByDescending(entry => entry.Opened).Take(12).ToArray();
+            var recent = ProjectEntries().Where(p => !p.IsFolder).OrderByDescending(entry => entry.Opened).Take(12).ToArray();
             RecentProjects.ItemsSource = recent;
             RecentEmpty.Visibility = recent.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             _ = LoadPreviewsAsync(recent, ++previewGeneration);
@@ -225,37 +213,37 @@ namespace JohnnyboardPdf
         {
             CommitProjectNameEdit(true);
             creativeSaveTimer.Stop();
-            if (notebookEditor != null)
-                notebookEditor.Changed -= Creative_Changed;
             if (creativeCanvas != null)
             {
                 creativeCanvas.Changed -= Creative_Changed;
                 creativeCanvas.ToolStateChanged -= CreativeToolState_Changed;
                 creativeCanvas.TitleCommitted -= Creative_TitleCommitted;
+                creativeCanvas.BookCommand -= BookCommand;
+                creativeCanvas.DisposeBook();
                 SetCreativeQuickTools(false);
             }
-            notebookEditor = null;
             creativeCanvas = null;
             activeCreative = null;
             pendingNotebookName = null;
             CreativePanel.Visibility = Visibility.Collapsed;
-            NotebookHost.Content = null;
             CreativeHost.Content = null;
         }
 
         private async void NewNotebook_Click(object sender, RoutedEventArgs e) => await CreateCreativeAsync(WorkspaceKind.Notebook);
         private async void NewBoard_Click(object sender, RoutedEventArgs e) => await CreateCreativeAsync(WorkspaceKind.Board);
 
-        private Task CreateCreativeAsync(WorkspaceKind kind) => RunActionAsync(async () =>
+        private Task CreateCreativeAsync(WorkspaceKind kind, string parent = "") => RunActionAsync(async () =>
         {
             if (!await PrepareToLeaveAsync())
                 return;
-            var entry = await creativeLibrary.CreateAsync(kind);
+            var entry = await creativeLibrary.CreateAsync(kind, parent);
+            RevealFolder(parent);
             RefreshProjects();
             await OpenCreativeAsync(entry, prepared: true);
         }, "无法新建项目");
 
-        private async Task OpenCreativeAsync(WorkspaceProject project, bool drawing = false, bool prepared = false)
+        private async Task OpenCreativeAsync(WorkspaceProject project, bool prepared = false,
+            string imported = null, string extension = null)
         {
             if (project.Key == activeCreative?.Key)
                 return;
@@ -267,7 +255,7 @@ namespace JohnnyboardPdf
                 canvas.ConfigureNotebook(content.Canvas, content.Markdown);
             else
                 canvas.Configure(true, content.Canvas);
-            NotebookEditor editor = null;
+            if (imported != null) canvas.ImportBook(imported, extension);
 
             RememberWorkspaceState();
             ClearCreative();
@@ -276,46 +264,20 @@ namespace JohnnyboardPdf
             Viewer.Visibility = HomePanel.Visibility = Visibility.Collapsed;
             activeCreative = creativeLibrary.Open(project);
             creativeCanvas = canvas;
-            notebookEditor = editor;
             creativeRevision = savedCreativeRevision = 0;
             creativePreviewDirty = true;
             CreativeHost.Content = canvas;
-            NotebookHost.Content = null;
             canvas.Changed += Creative_Changed;
             canvas.ToolStateChanged += CreativeToolState_Changed;
             canvas.TitleCommitted += Creative_TitleCommitted;
+            canvas.BookCommand += BookCommand;
+            RememberWorkspaceState();
             canvas.SetNotebookTitleIfEmpty(project.Name);
-            if (editor != null)
-                editor.Changed += Creative_Changed;
-            CreativeKindLabel.Text = project.Label;
-            NotebookModes.Visibility = Visibility.Collapsed;
             CreativePanel.Visibility = Visibility.Visible;
             SetDocumentTitle(activeCreative.Name);
+            LayoutCreativeTools();
             StatusText.Text = "";
-            SetNotebookMode(true);
             RefreshProjects();
-        }
-
-        private void NotebookWriting_Click(object sender, RoutedEventArgs e) => SetNotebookMode(false);
-        private void NotebookDrawing_Click(object sender, RoutedEventArgs e) => SetNotebookMode(true);
-
-        private void SetNotebookMode(bool drawing)
-        {
-            notebookDrawing = drawing;
-            SetNotebookModeVisual(NotebookWritingSwitch, !drawing);
-            SetNotebookModeVisual(NotebookDrawingSwitch, drawing);
-            NotebookHost.Visibility = drawing ? Visibility.Collapsed : Visibility.Visible;
-            CreativeHost.Visibility = drawing ? Visibility.Visible : Visibility.Collapsed;
-            creativePreviewDirty = true;
-            ScheduleCreativeSave();
-            RememberWorkspaceState();
-        }
-
-        private void SetNotebookModeVisual(Button button, bool selected)
-        {
-            button.Background = selected ? (Brush)Resources["RuleBrush"] : new SolidColorBrush(Windows.UI.Colors.Transparent);
-            button.Foreground = selected ? (Brush)Resources["OnAccentBrush"] : (Brush)Resources["MutedBrush"];
-            button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
         }
 
         private void SetDocumentTitle(string title, bool canRename = true)
@@ -515,7 +477,7 @@ namespace JohnnyboardPdf
                     return;
                 string markdown = entry.Kind == WorkspaceKind.Notebook
                     ? creativeCanvas?.ExtractMarkdown()
-                    : notebookEditor?.Markdown;
+                    : null;
                 await creativeLibrary.WriteAsync(entry, markdown, creativeCanvas.Serialize());
                 if (activeCreative?.Key == entry.Key)
                 {
@@ -711,6 +673,7 @@ namespace JohnnyboardPdf
                 };
                 menu.Items.Add(rename);
             }
+            AddTreeCommands(menu, entry);
             var remove = new MenuFlyoutItem { Text = entry.Pdf == null ? "删除项目" : "从项目中移除", Icon = new SymbolIcon(Symbol.Delete) };
             remove.Click += async (button, args) => await RemoveProjectAsync(entry);
             menu.Items.Add(remove);
@@ -719,10 +682,15 @@ namespace JohnnyboardPdf
 
         private async Task RemoveProjectAsync(WorkspaceProject entry)
         {
+            if (entry.IsFolder && creativeLibrary.GetEntries().Any(p => p.ParentId == entry.Id))
+            {
+                await new ContentDialog { XamlRoot = XamlRoot, Title = "文件夹不为空", Content = "请先移出其中的项目。", CloseButtonText = "知道了" }.ShowAsync();
+                return;
+            }
             if (entry.Pdf == null && await new ContentDialog
             {
                 XamlRoot = XamlRoot, RequestedTheme = RequestedTheme, Title = "删除项目",
-                Content = WorkspaceStorage.Current == null ? $"删除「{entry.Name}」及其本地内容？" :
+                Content = !WorkspaceStorage.IsCustom ? $"删除「{entry.Name}」及其本地内容？" :
                     $"从当前资料库删除「{entry.Name}」？如果使用云盘，删除操作也会同步到其他设备。",
                 PrimaryButtonText = "删除", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close
             }.ShowAsync() != ContentDialogResult.Primary)

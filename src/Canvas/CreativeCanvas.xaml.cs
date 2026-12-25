@@ -48,7 +48,7 @@ namespace JohnnyboardPdf
         private const int MaxObjects = 900;
         private const int MaxSamples = 2500;
         private const int MaxTotalSamples = 70000;
-        private const int MaxText = 4000;
+        private const int MaxText = 8 * 1024 * 1024;
         private const int MaxImageCount = 32;
         private const int MaxImageBytes = 3 * 1024 * 1024;
         private const int MaxImagesBase64 = 16 * 1024 * 1024;
@@ -111,10 +111,6 @@ namespace JohnnyboardPdf
         private readonly List<FrameworkElement> visuals = new List<FrameworkElement>();
         private readonly RectangleGeometry viewportClip = new RectangleGeometry();
         private readonly DispatcherTimer noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
-        // Wait for the platform double-tap gesture before committing a normal
-        // notebook click. This keeps a double tap free to create a text box
-        // instead of opening the line editor from the first tap.
-        private readonly DispatcherTimer notebookClickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(440) };
         private readonly DispatcherTimer longPressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
         private readonly SolidColorBrush selectionBrush = new SolidColorBrush(Color.FromArgb(255, 38, 111, 214));
         private readonly double[] pickSizes = { 1600, 1100, 720 };
@@ -187,6 +183,7 @@ namespace JohnnyboardPdf
             Viewport.ManipulationStarting += Viewport_ManipulationStarting;
             Viewport.ManipulationDelta += Viewport_ManipulationDelta;
             Viewport.ManipulationCompleted += Viewport_ManipulationCompleted;
+            ToolScroll.PointerWheelChanged += ToolScroll_PointerWheelChanged;
             toolButtons = new[] { SelectButton, PanButton, null, EraserButton, LineButton,
                 RectangleButton, TextButton, EllipseButton, ArrowButton, LassoButton };
             brushOptions[Tool.Erase] = ReadBrushOptions(Tool.Erase, 0xDE67A9, 14);
@@ -218,34 +215,6 @@ namespace JohnnyboardPdf
                 noticeTimer.Stop();
                 Notice.Visibility = Visibility.Collapsed;
             };
-            notebookClickTimer.Tick += (sender, args) =>
-            {
-                notebookClickTimer.Stop();
-                if (notebookMode && tool == Tool.Text && editor == null)
-                {
-                    if (pendingNotebookClick.Y >= NotebookHeaderHeight)
-                        StartEditor(pendingNotebookClick, pendingNotebookHit,
-                            pendingNotebookHit < 0 || objects[pendingNotebookHit].OnRule);
-                }
-                else if (notebookMode && tool == Tool.Pan && editor == null)
-                {
-                    // Pointer tap: non-text objects get selected, everything
-                    // else opens the rule editor with a blinking caret.
-                    if (pendingNotebookHit >= 0 && pendingNotebookHit < objects.Count &&
-                        objects[pendingNotebookHit].Kind != ObjectKind.Text)
-                        Select(pendingNotebookHit);
-                    else
-                    {
-                        if (pendingNotebookClick.Y >= NotebookHeaderHeight)
-                        {
-                            bool textHit = pendingNotebookHit >= 0 && pendingNotebookHit < objects.Count &&
-                                objects[pendingNotebookHit].Kind == ObjectKind.Text;
-                            StartEditor(pendingNotebookClick, textHit ? pendingNotebookHit : -1,
-                                !textHit || objects[pendingNotebookHit].OnRule);
-                        }
-                    }
-                }
-            };
             dragPollTimer.Tick += (sender, args) =>
             {
                 if (!capturedPointer.HasValue)
@@ -273,10 +242,10 @@ namespace JohnnyboardPdf
             Unloaded += (sender, args) =>
             {
                 addBrushMenu.Hide();
+                HideObjectMenu();
                 ToolOptionsFlyout.Hide();
                 generation++;
                 CancelGesture();
-                notebookClickTimer.Stop();
                 longPressTimer.Stop();
                 CloseEditor(true);
                 noticeTimer.Stop();
@@ -290,8 +259,8 @@ namespace JohnnyboardPdf
         internal event EventHandler ToolStateChanged;
         internal event EventHandler<string> TitleCommitted;
 
-        internal bool CanUndo => undo.Count > 0;
-        internal bool CanRedo => redo.Count > 0;
+        internal bool CanUndo => undo.Count > 0 || webUndo;
+        internal bool CanRedo => redo.Count > 0 || webRedo;
 
         internal RadialInkCommand? ActiveRadialTool
         {
@@ -458,25 +427,7 @@ namespace JohnnyboardPdf
         internal void ConfigureNotebook(string inputJson, string markdown, bool previewOnly = false)
         {
             Configure(false, inputJson, previewOnly);
-            if (objects.Count == 0 && !string.IsNullOrWhiteSpace(markdown))
-            {
-                objects.Add(new DrawingObject
-                {
-                    Kind = ObjectKind.Text,
-                    X = 32,
-                    Y = 32 + NotebookHeaderHeight,
-                    W = 720,
-                    H = 120,
-                    Color = Color.FromArgb(255, 26, 39, 58),
-                    Content = markdown,
-                    FontFamilyName = textFontFamily,
-                    FontSize = textFontSize
-                });
-                if (!previewOnly)
-                    RenderAll();
-            }
-            if (!previewOnly)
-                SetTool(notebookMode ? Tool.Pan : Tool.Text);
+            ConfigureBook(markdown, previewOnly);
         }
 
         internal void ApplyWorkspaceTheme(string themeId)
@@ -503,6 +454,7 @@ namespace JohnnyboardPdf
 
             RefreshToolStyleColors();
             RefreshContentColors();
+            SendColors();
         }
 
         private void SetThemeBrush(string key, int rgb) =>
@@ -619,7 +571,7 @@ namespace JohnnyboardPdf
 
         private void EnsureNotebookRulesForViewport(double viewportWidth, double viewportHeight)
         {
-            if (whiteboard || NotebookRuleLayer == null)
+            if (whiteboard || book != null || NotebookRuleLayer == null)
                 return;
             double visibleBottom = Math.Max(NotebookRuleSpacing,
                 -camera.Y + Math.Max(0, viewportHeight) + NotebookRuleSpacing * 2);
@@ -682,22 +634,14 @@ namespace JohnnyboardPdf
             }
         }
 
-        internal string ExtractMarkdown()
-        {
-            var parts = new List<string>();
-            foreach (var item in objects)
-            {
-                if (item.Kind == ObjectKind.Text && !string.IsNullOrWhiteSpace(item.Content))
-                    parts.Add(item.Content.Trim());
-            }
-            return string.Join("\n\n", parts);
-        }
+        internal string ExtractMarkdown() => documentText;
 
         internal void Configure(bool isWhiteboard, string inputJson, bool previewOnly = false)
         {
             notebookMode = !isWhiteboard;
+            documentSettings = new JsonObject();
+            hasBody = false;
             CancelGesture();
-            notebookClickTimer.Stop();
             CloseEditor(false);
             ClearRegionSelection();
             generation++;
@@ -732,6 +676,8 @@ namespace JohnnyboardPdf
                         SheetWidth, NotebookMaxExtent);
                     notebookHeight = Clamp(Number(document, "sheetHeight", SheetHeight),
                         SheetHeight, NotebookMaxExtent);
+                    hasBody = document.ContainsKey("bodyStyle");
+                    documentSettings = Value(document, "bodyStyle", JsonValueType.Object)?.GetObject() ?? new JsonObject();
                     notebookGrid = (int)Number(document, "notebookGrid", 1);
                     notebookTitle = Value(document, "title", JsonValueType.String)?.GetString() ?? string.Empty;
                     committedTitle = notebookTitle;
@@ -861,6 +807,7 @@ namespace JohnnyboardPdf
             };
             if (notebookMode)
             {
+                document.Add("bodyStyle", documentSettings);
                 document.Add("sheetWidth", JsonValue.CreateNumberValue(notebookWidth));
                 document.Add("sheetHeight", JsonValue.CreateNumberValue(notebookHeight));
                 document.Add("title", JsonValue.CreateStringValue(TitleBox.Text.Trim()));
@@ -1028,6 +975,15 @@ namespace JohnnyboardPdf
             Canvas.SetTop(date, NotebookDateY - used.Top);
             sheet.Children.Add(date);
 
+            if (documentText.Length > 0)
+            {
+                var body = new TextBlock { Text = documentText.Length > 1200 ? documentText.Substring(0,1200) : documentText,
+                    Width = Math.Max(60, used.Width - 102), TextWrapping = TextWrapping.Wrap, FontSize = 20, LineHeight = 40,
+                    Foreground = notebookTitleBrush, MaxLines = 8 };
+                Canvas.SetLeft(body, 76);
+                Canvas.SetTop(body, NotebookHeaderHeight);
+                sheet.Children.Add(body);
+            }
             var images = new List<Task>();
             for (int index = 0; index < objects.Count; index++)
             {
@@ -1177,7 +1133,6 @@ namespace JohnnyboardPdf
                 item.FontFamilyName = string.IsNullOrWhiteSpace(family) || family.Length > 64 ? "Segoe UI" : family;
                 item.FontSize = Clamp(Number(json, "fontSize", 20), 8, 96);
                 item.OnRule = Value(json, "onRule", JsonValueType.Boolean)?.GetBoolean() ?? false;
-                item.Content = item.Content.TrimEnd('\r', '\n');
                 if (item.OnRule)
                     item.Content = item.Content.Replace("\r", string.Empty).Replace("\n", string.Empty);
             }
@@ -1220,7 +1175,6 @@ namespace JohnnyboardPdf
         private void Mode_Click(object sender, RoutedEventArgs e)
         {
             CancelGesture();
-            notebookClickTimer.Stop();
             CloseEditor(true);
             if (sender is ToggleButton button && Enum.TryParse(button.Tag as string, out Tool mode))
             {
@@ -1236,7 +1190,10 @@ namespace JohnnyboardPdf
         private void SetTool(Tool mode, bool brushChanged = false)
         {
             bool changed = tool != mode;
+            if (changed)
+                HideObjectMenu();
             tool = mode;
+            UpdateBookInput();
             for (int index = 0; index < toolButtons.Length; index++)
             {
                 if (toolButtons[index] != null)
@@ -1800,7 +1757,7 @@ namespace JohnnyboardPdf
         // Keep all named tools in one visual tree, even in full screen.
         internal void SetToolDockStrip(bool strip, double sidebar, double left, double right, double width)
         {
-            CanvasBody.Margin = new Thickness(sidebar, 0, 0, 0);
+            CanvasBody.Margin = new Thickness(sidebar, !strip && book != null ? 64 : 0, 0, 0);
             ToolDock.Margin = strip ? new Thickness(left, 0, right, 0) : new Thickness(12, 10, 12, 0);
             double available = width - (strip ? left + right : 134);
             bool compact = available < 660;
@@ -1959,6 +1916,7 @@ namespace JohnnyboardPdf
                 SceneScale.ScaleY = notebookZoom;
                 EnsureNotebookRulesForViewport(width, height);
             }
+            if (!syncingDocument) SendBookLayout(true);
             SceneTranslation.X = origin.X;
             SceneTranslation.Y = origin.Y;
             if (editor != null)
@@ -1987,6 +1945,28 @@ namespace JohnnyboardPdf
             NotifyChanged();
         }
 
+        // The rail keeps no visible scrollbar, and a ScrollViewer never turns a
+        // vertical wheel notch into horizontal travel. Route the wheel ourselves
+        // so tiles that no longer fit stay reachable with a plain mouse.
+        private void ToolScroll_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+        {
+            if (tileDragging || ToolScroll.ScrollableWidth <= 0)
+                return;
+            var properties = e.GetCurrentPoint(ToolScroll).Properties;
+            // Tilt wheels and trackpad swipes already arrive as horizontal input
+            // that the ScrollViewer pans on its own; leave those alone.
+            if (properties.IsHorizontalMouseWheel)
+                return;
+            double delta = properties.MouseWheelDelta;
+            if (delta == 0)
+                return;
+            double offset = Clamp(ToolScroll.HorizontalOffset - delta, 0, ToolScroll.ScrollableWidth);
+            if (offset == ToolScroll.HorizontalOffset)
+                return;
+            ToolScroll.ChangeView(offset, null, null, true);
+            e.Handled = true;
+        }
+
         private void Viewport_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
         {
             if (capturedPointer.HasValue || editor != null)
@@ -2004,6 +1984,11 @@ namespace JohnnyboardPdf
         {
             if (!ready || capturedPointer.HasValue || InsideEditor(e.OriginalSource as DependencyObject))
                 return;
+            // Handle the right button before any tool-specific branch, including
+            // the notebook's pending single-click path below.
+            if (BeginObjectMenu(e))
+                return;
+            HideObjectMenu();
             // A click outside an active text editor commits that edit and
             // ends the interaction. It must not also create a second editor
             // at the clicked location.
@@ -2037,54 +2022,16 @@ namespace JohnnyboardPdf
             if (!pan && !OnSheet(location))
                 return;
 
-            if (!pan && !eraserTip && notebookMode && tool == Tool.Text)
+            if (!pan && !eraserTip && notebookMode && (tool == Tool.Text || tool == Tool.Pan))
             {
-                // A second press while the timer is active belongs to the
-                // platform double-tap gesture. Do not restart the single-click
-                // timer or the first tap would open the line editor too early.
-                if (notebookClickTimer.IsEnabled)
-                {
-                    notebookClickTimer.Stop();
-                    e.Handled = true;
-                    return;
-                }
-
-                // Defer the single click long enough to let DoubleTapped create
-                // a free text box. A normal click is snapped to the nearest
-                // notebook rule by the timer callback.
-                notebookClickTimer.Stop();
-                pendingNotebookClick = location;
-                pendingNotebookHit = FindObject(location, false);
-                if (pendingNotebookHit < 0 || objects[pendingNotebookHit].Kind != ObjectKind.Text)
-                    pendingNotebookHit = -1;
-                notebookClickTimer.Start();
-                e.Handled = true;
-                return;
-            }
-            if (!pan && !eraserTip && notebookMode && tool == Tool.Pan &&
-                (type != PointerDeviceType.Mouse || point.Properties.IsLeftButtonPressed))
-            {
-                // Pointer tool: a tap writes on the rule, a double tap opens a
-                // free box, and a press that travels becomes a drag (move the
-                // hit object, or pan the sheet when nothing was hit). Touch and
-                // pen follow the same path, so their gestures stay consistent.
-                if (notebookClickTimer.IsEnabled)
-                {
-                    notebookClickTimer.Stop();
-                    e.Handled = true;
-                    return;
-                }
-                if (!Viewport.CapturePointer(e.Pointer))
-                    return;
+                if (!Viewport.CapturePointer(e.Pointer)) return;
                 capturedPointer = point.PointerId;
                 pointerStart = point.Position;
                 pointerUndecided = true;
                 dragPollTimer.Start();
                 gesture = Gesture.None;
                 pendingNotebookClick = location;
-                pendingNotebookHit = pointerHit;
-                notebookClickTimer.Stop();
-                notebookClickTimer.Start();
+                pendingNotebookHit = FindObject(location, false);
                 e.Handled = true;
                 return;
             }
@@ -2189,7 +2136,6 @@ namespace JohnnyboardPdf
                 if (pdx * pdx + pdy * pdy < PointerDragThreshold * PointerDragThreshold)
                     return;
                 pointerUndecided = false;
-                notebookClickTimer.Stop();
                 int hit = FindObject(World(pointerStart), false);
                 if (hit >= 0)
                 {
@@ -2356,10 +2302,17 @@ namespace JohnnyboardPdf
             longPressPending = false;
             dragPollTimer.Stop();
             longPressTarget = -1;
+            bool tapped = pointerUndecided && save;
             pointerUndecided = false;
             gesture = Gesture.None;
             capturedPointer = null;
-            if (completed == Gesture.None && wasLongPressPending && save &&
+            if (tapped && pendingNotebookHit >= 0 && pendingNotebookHit < objects.Count)
+            {
+                if (objects[pendingNotebookHit].Kind == ObjectKind.Text)
+                    StartEditor(pendingNotebookClick, pendingNotebookHit, false);
+                else Select(pendingNotebookHit);
+            }
+            else if (completed == Gesture.None && wasLongPressPending && save &&
                 pendingTarget >= 0 && pendingTarget < objects.Count)
             {
                 // A short tap on an object selects it; only the timer callback
@@ -2805,19 +2758,33 @@ namespace JohnnyboardPdf
             Point = target, Size = new Size(radius, radius), SweepDirection = SweepDirection.Counterclockwise
         };
 
-        private void AddVisual(DrawingObject item)
+        private void AddVisual(DrawingObject item, FrameworkElement previous = null)
         {
             FrameworkElement visual = CreateVisual(item);
+            // Reordering rebuilds every visual. Reuse an already decoded bitmap
+            // so images do not blink while their z-order changes.
+            if (visual is Image fresh && previous is Image old && old.Source != null)
+                fresh.Source = old.Source;
             visuals.Add(visual);
             Objects.Children.Add(visual);
         }
 
         private void RenderAll()
         {
+            // Pair by object identity, not index: a z-order change moves an
+            // object to a different slot, and index pairing would hand it the
+            // wrong bitmap.
+            Dictionary<DrawingObject, FrameworkElement> previous = null;
+            if (visuals.Count == objects.Count)
+            {
+                previous = new Dictionary<DrawingObject, FrameworkElement>(objects.Count);
+                for (int index = 0; index < objects.Count; index++)
+                    previous[objects[index]] = visuals[index];
+            }
             visuals.Clear();
             Objects.Children.Clear();
             foreach (var item in objects)
-                AddVisual(item);
+                AddVisual(item, previous != null && previous.TryGetValue(item, out var old) ? old : null);
             UpdateSelection(selected >= 0 ? objects[selected] : null);
         }
 
@@ -2901,6 +2868,7 @@ namespace JohnnyboardPdf
 
         private void Remember(DrawingObject[] before = null)
         {
+            webHistory = false;
             Push(undo, before ?? objects.ToArray());
             redo.Clear();
         }
@@ -2926,6 +2894,11 @@ namespace JohnnyboardPdf
             CloseEditor(true);
             CancelGesture();
             var past = reverse ? undo : redo;
+            if ((webHistory || past.Count == 0) && (reverse ? webUndo : webRedo))
+            {
+                SendBookCommand(reverse ? "undo" : "redo");
+                return;
+            }
             var future = reverse ? redo : undo;
             if (past.Count == 0)
                 return;
@@ -2965,13 +2938,14 @@ namespace JohnnyboardPdf
         private void NotifyChanged()
         {
             RefreshActions();
+            SendBookLayout(false);
             Changed?.Invoke(this, EventArgs.Empty);
         }
 
         private void RefreshActions()
         {
-            UndoButton.IsEnabled = undo.Count > 0;
-            RedoButton.IsEnabled = redo.Count > 0;
+            UndoButton.IsEnabled = CanUndo;
+            RedoButton.IsEnabled = CanRedo;
             CopySelectionButton.IsEnabled = CutSelectionButton.IsEnabled = DeleteButton.IsEnabled =
                 selected >= 0 || regionSelection.Count > 0;
         }
@@ -3008,14 +2982,12 @@ namespace JohnnyboardPdf
                 ShowNotice("画布中的对象已达到上限。");
                 return;
             }
-            // The click style decides the mode: single click always writes on
-            // the rule, double click always opens the free dashed box. Legacy
-            // objects saved without the flag must not force free mode.
-            editorSnappedToRule = notebookMode && snapToRule;
+            // Ruled text belongs to the document. Native boxes always allow paragraphs.
+            editorSnappedToRule = notebookMode && book == null && snapToRule;
             if (index < 0 && editorSnappedToRule)
                 where = SnapNotebookTextPoint(where);
             editIndex = index;
-            editItem = index >= 0 ? objects[index] : new DrawingObject
+            editItem = index >= 0 ? objects[index].Copy() : new DrawingObject
             {
                 Kind = ObjectKind.Text, X = where.X, Y = where.Y, W = 230, H = 40,
                 Color = brushOptions[Tool.Text].Color, FontFamilyName = textFontFamily, FontSize = textFontSize,
@@ -3055,7 +3027,7 @@ namespace JohnnyboardPdf
                 BorderBrush = new SolidColorBrush(Colors.Transparent),
                 BorderThickness = new Thickness(0),
                 AcceptsReturn = !editorSnappedToRule,
-                MaxLength = MaxText,
+                MaxLength = 0,
                 Width = Math.Max(80, editItem.W),
                 MinHeight = 40,
                 MaxHeight = Math.Max(40, Viewport.ActualHeight - 24),
@@ -3067,6 +3039,7 @@ namespace JohnnyboardPdf
                 RequestedTheme = ActualTheme
             };
             editor.KeyDown += Editor_KeyDown;
+            editor.BeforeTextChanging += CheckBoxLength;
             editor.LostFocus += Editor_LostFocus;
             editor.TextChanged += Editor_TextChanged;
             ToolTipService.SetToolTip(editor, "文字");
@@ -3144,7 +3117,14 @@ namespace JohnnyboardPdf
         }
 
         private static double MeasureText(DrawingObject item) =>
-            Math.Min(2400, Math.Max(28, MeasureTextSize(item).Height + 4));
+            Math.Min(1000000, Math.Max(28, MeasureTextSize(item).Height + 4));
+
+        private void CheckBoxLength(TextBox sender, TextBoxBeforeTextChangingEventArgs args)
+        {
+            if (args.NewText.Length <= MaxText) return;
+            args.Cancel = true;
+            ShowNotice("文本框最多容纳 8 Mi 个字符，本次输入未写入。请分段粘贴或使用笔记正文。");
+        }
 
         private static Rect CapacityBounds(DrawingObject item)
         {
@@ -3176,6 +3156,7 @@ namespace JohnnyboardPdf
                 ? (Point?)TextPreviewFocus(edited, oldEditor.SelectionStart) : null;
             editor = null;
             oldEditor.KeyDown -= Editor_KeyDown;
+            oldEditor.BeforeTextChanging -= CheckBoxLength;
             oldEditor.LostFocus -= Editor_LostFocus;
             oldEditor.TextChanged -= Editor_TextChanged;
             EditorLayer.Children.Remove(oldEditor);
@@ -3272,7 +3253,6 @@ namespace JohnnyboardPdf
 
         private void FocusTitle()
         {
-            notebookClickTimer.Stop();
             TitleBox.Focus(FocusState.Programmatic);
             TitleBox.Select(TitleBox.Text.Length, 0);
         }
@@ -3377,9 +3357,8 @@ namespace JohnnyboardPdf
                 return;
             }
             int hit = FindObject(position, false);
-            if (notebookMode && (tool == Tool.Text || tool == Tool.Pan))
+            if (notebookMode && (tool == Tool.Text || tool == Tool.Pan || tool == Tool.Select && hit < 0))
             {
-                notebookClickTimer.Stop();
                 bool textHit = hit >= 0 && objects[hit].Kind == ObjectKind.Text;
                 StartEditor(position, textHit ? hit : -1, textHit && objects[hit].OnRule);
                 e.Handled = true;
@@ -3396,6 +3375,12 @@ namespace JohnnyboardPdf
             if (editor != null || e.Handled || capturedPointer.HasValue && e.Key != VirtualKey.Escape)
                 return;
             bool control = Down(VirtualKey.Control);
+            if (book != null && selected < 0 && !control && (e.Key == VirtualKey.T || e.Key == VirtualKey.Enter || e.Key == VirtualKey.F2))
+            {
+                SendBookCommand("focus");
+                e.Handled = true;
+                return;
+            }
             if (control && e.Key == VirtualKey.V)
             {
                 e.Handled = true;
@@ -3537,10 +3522,20 @@ namespace JohnnyboardPdf
                     string text = await clipboard.GetTextAsync();
                     if (batch == generation && !string.IsNullOrWhiteSpace(text))
                     {
+                        if (notebookMode && book != null)
+                        {
+                            SendBookCommand("paste", text);
+                            return;
+                        }
+                        if (text.Length > MaxText)
+                        {
+                            ShowNotice("文字过长，未粘贴。请分段粘贴或导入为笔记。");
+                            return;
+                        }
                         StartEditor(InsertionPoint(), -1);
                         if (editor != null)
                         {
-                            editor.Text = text.Length > MaxText ? text.Substring(0, MaxText) : text;
+                            editor.Text = text;
                             CloseEditor(true);
                         }
                     }
@@ -3630,6 +3625,7 @@ namespace JohnnyboardPdf
                     };
                     KeepOnSheet(image);
                     Append(image, true);
+                    if (book != null) SetTool(Tool.Pan);
                     return;
                 }
             }

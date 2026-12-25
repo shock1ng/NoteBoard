@@ -27,6 +27,10 @@ namespace JohnnyboardPdf
 
         internal static WorkspaceStorage Current { get; private set; }
         internal static StorageFolder Root => Current?.Folder ?? ApplicationData.Current.LocalFolder;
+        // The managed default library lives in Documents so an uninstall keeps it. It is a
+        // real external library, yet the user never picked it, so no access token is stored.
+        internal static bool IsDefault => Current != null && !HasSelection;
+        internal static bool IsCustom => Current != null && HasSelection;
         internal StorageFolder Folder { get; }
         internal Dictionary<string, WorkspaceProject> Projects { get; private set; } =
             new Dictionary<string, WorkspaceProject>(StringComparer.OrdinalIgnoreCase);
@@ -65,6 +69,110 @@ namespace JohnnyboardPdf
             if (library.id != (string)saved["id"])
                 throw new InvalidDataException();
             Current = library;
+        }
+
+        // Documents survives an uninstall, so the managed default library lives there and a
+        // reinstall finds it again. Nothing here ever deletes or overwrites existing data:
+        // an unusable directory is reported and the app stays on the package-local library.
+        internal static async Task<DefaultLibraryNotice> EnsureDefaultAsync(
+            WorkspaceProjectLibrary library, RecentPdfLibrary recent, bool adoptOnly = false)
+        {
+            if (HasSelection)
+                return null;
+
+            StorageFolder documents;
+            StorageFolder existing;
+            try
+            {
+                documents = KnownFolders.DocumentsLibrary;
+                existing = await documents.TryGetItemAsync(DirectoryName) as StorageFolder;
+            }
+            catch (Exception)
+            {
+                return new DefaultLibraryNotice
+                {
+                    Message = "无法访问「文档」库，本次使用本机应用数据。请确认系统允许 NoteBoard 访问文档库。"
+                };
+            }
+
+            if (existing != null)
+            {
+                try
+                {
+                    if (await existing.TryGetItemAsync(IndexName) == null)
+                        return new DefaultLibraryNotice
+                        {
+                            Alert = true,
+                            Message = "「文档\\" + DirectoryName + "」已存在，但缺少 " + IndexName +
+                                "。为避免覆盖，本次继续使用本机应用数据，该目录内容未改动。"
+                        };
+                    var reopened = await OpenAsync(existing);
+                    await reopened.CheckWritableAsync();
+                    Current = reopened;
+                    return null;
+                }
+                catch (Exception)
+                {
+                    return new DefaultLibraryNotice
+                    {
+                        Alert = true,
+                        Message = "「文档\\" + DirectoryName + "」暂时无法打开，本次继续使用本机应用数据，该目录内容未改动。" +
+                            "请检查磁盘连接、云盘同步和文件夹权限。"
+                    };
+                }
+            }
+
+            // Resetting from a custom folder must not copy that folder into the default one.
+            if (adoptOnly)
+                return new DefaultLibraryNotice
+                {
+                    Message = "「文档」中还没有 " + DirectoryName + "，本次使用本机应用数据。可在设置中选择原来的文件夹。"
+                };
+
+            // CopyToAsync writes an empty record for any project whose body file is missing,
+            // which would turn a lost file into a silently emptied note. Refuse to migrate
+            // unless every notebook and board still has its body. Folders never have one.
+            var entries = library.GetEntries().ToArray();
+            var bodies = entries.Where(entry => entry.Kind != WorkspaceKind.Folder).ToArray();
+            var source = await ApplicationData.Current.LocalFolder
+                .TryGetItemAsync(WorkspaceProjectLibrary.FolderName) as StorageFolder;
+            var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (source != null)
+                foreach (var file in await source.GetFilesAsync())
+                    present.Add(file.Name);
+            if (bodies.Any(entry => !present.Contains(entry.Id + ".json")))
+                return new DefaultLibraryNotice
+                {
+                    Alert = true,
+                    Message = "本机有项目缺少正文文件，未迁移到「文档」库。本次继续使用本机应用数据，原数据未改动。"
+                };
+
+            try
+            {
+                var migrated = await CopyToAsync(documents, library, recent);
+                var folder = await migrated.Folder.GetFolderAsync(WorkspaceProjectLibrary.FolderName);
+                foreach (var entry in bodies)
+                {
+                    var file = await folder.TryGetItemAsync(entry.Id + ".json") as StorageFile;
+                    if (file == null)
+                        throw new InvalidDataException();
+                    WorkspaceProjectLibrary.ParseRecord(await FileIO.ReadTextAsync(file));
+                }
+                await migrated.CheckWritableAsync();
+                Current = migrated;
+                return null;
+            }
+            catch (Exception)
+            {
+                // A rename may already have published NoteBoardData. Keep it for the next
+                // launch to open rather than deleting a directory that may hold valid data.
+                return new DefaultLibraryNotice
+                {
+                    Alert = true,
+                    Message = "未能启用「文档\\" + DirectoryName + "」，本次继续使用本机应用数据，原数据未改动。" +
+                        "若该目录已生成，可在设置中重新指定它。"
+                };
+            }
         }
 
         internal static void Select(WorkspaceStorage library)
@@ -137,12 +245,13 @@ namespace JohnnyboardPdf
                 string key = item.GetNamedString("id"), name = item.GetNamedString("name");
                 string kind = item.GetNamedString("kind");
                 if (!Guid.TryParseExact(key, "N", out _) || library.Projects.ContainsKey(key) ||
-                    string.IsNullOrWhiteSpace(name) || name.Length > 160 || (kind != "Board" && kind != "Notebook") ||
+                    string.IsNullOrWhiteSpace(name) || name.Length > 160 || (kind != "Board" && kind != "Notebook" && kind != "Folder") ||
                     !long.TryParse(item.GetNamedString("opened"), NumberStyles.None, Invariant, out var opened))
                     throw new InvalidDataException();
                 library.Projects.Add(key, new WorkspaceProject(key, name,
-                    kind == "Board" ? WorkspaceKind.Board : WorkspaceKind.Notebook, opened));
+                    (WorkspaceKind)Enum.Parse(typeof(WorkspaceKind), kind), opened, item.GetNamedString("parent", "")));
             }
+            ProjectTree.Validate(library.Projects.Values);
             foreach (var entry in index.GetNamedArray("documents"))
             {
                 var item = entry.GetObject();
@@ -192,12 +301,14 @@ namespace JohnnyboardPdf
                 if (remove != null)
                     nextProjects.Remove(remove);
 
+                ProjectTree.Validate(nextProjects.Values);
                 var notebooks = new JsonArray();
                 foreach (var item in nextProjects.Values)
                     notebooks.Add(new JsonObject
                     {
                         ["id"] = JsonValue.CreateStringValue(item.Id),
                         ["name"] = JsonValue.CreateStringValue(item.Name),
+                        ["parent"] = JsonValue.CreateStringValue(item.ParentId),
                         ["kind"] = JsonValue.CreateStringValue(item.Kind.ToString()),
                         ["opened"] = JsonValue.CreateStringValue(item.Opened.ToString(Invariant))
                     });
@@ -351,6 +462,13 @@ namespace JohnnyboardPdf
     internal sealed class WorkspaceConflictException : IOException
     {
         internal WorkspaceConflictException() : base("资料库索引已在其他设备上更改，请重新打开资料库后重试。") { }
+    }
+
+    // Startup keeps working on the package-local library, so the reason is surfaced instead.
+    internal sealed class DefaultLibraryNotice
+    {
+        internal string Message;
+        internal bool Alert;
     }
 
     internal sealed class WorkspaceFileChangedException : IOException

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data:; img-src data: blob: https:; connect-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="stylesheet" href="book.css">
+  <title>NoteBoard · 笔记</title>
+</head>
+<body>
+  <nav id="bar" aria-label="正文格式">
+    <button data-panel="outline" title="文档大纲"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h1m3 0h10M3 10h1m3 0h8M3 16h1m3 0h10"/></svg>大纲</button>
+    <select id="mode" aria-label="编辑方式"><option value="live">即时排版</option><option value="source">源码</option><option value="preview">阅读</option></select>
+    <i></i>
+    <select id="heading" aria-label="段落"><option value="">正文</option><option value="#">标题 1</option><option value="##">标题 2</option><option value="###">标题 3</option><option value="####">标题 4</option><option value="#####">标题 5</option><option value="######">标题 6</option></select>
+    <select id="font" aria-label="字体"><option>微软雅黑</option><option>宋体</option><option>楷体</option><option>仿宋</option><option>Segoe UI</option><option>Consolas</option></select>
+    <select id="size" aria-label="字号"></select>
+    <button data-action="bold" title="加粗 Ctrl+B"><b>B</b></button>
+    <button data-action="italic" title="斜体 Ctrl+I"><em>I</em></button>
+    <button data-action="underline" title="下划线 Ctrl+U"><u>U</u></button>
+    <button data-action="strike" title="删除线"><s>S</s></button>
+    <button data-action="mark" title="高亮"><mark>ab</mark></button>
+    <label id="colorLabel" title="文字颜色">A<input type="color" aria-label="文字颜色" id="color" value="#2363dc"></label>
+    <i></i>
+    <button data-action="bullet" title="无序列表"><svg viewBox="0 0 20 20"><path d="M7 5h10M7 10h10M7 15h10M3 5h.5M3 10h.5M3 15h.5"/></svg></button>
+    <button data-action="number" title="有序列表"><svg viewBox="0 0 20 20"><path d="M8 6h9M8 14h9M2 4l1-1v5m-1 4c1-2 4-1 2 1l-2 3h3"/></svg></button>
+    <button data-action="task" title="任务清单"><svg viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="3"/><path d="m6 10 3 3 5-6"/></svg></button>
+    <button data-action="quote" title="引用">❝</button>
+    <button data-action="link" title="链接 Ctrl+K">链接</button>
+    <button data-action="table" title="插入表格"><svg viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16M2 12h16M9 8v9"/></svg>表格</button>
+    <button data-panel="mathmenu" aria-haspopup="menu" aria-expanded="false" title="代码与公式">∑ 公式</button>
+    <button data-panel="insert">更多 ▾</button>
+    <div class="spacer"></div>
+    <button data-action="find" title="查找和替换 Ctrl+F"><svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.8"/><path d="m13 13 4 4"/></svg>查找</button>
+  </nav>
+  <div id="scroll">
+    <div id="paper">
+      <header><input id="title" placeholder="无标题" maxlength="160" aria-label="笔记标题"><time></time></header>
+      <main id="ruled">
+        <div id="editor"></div><article class="prose" id="preview" hidden></article>
+      </main>
+    </div>
+  </div>
+  <aside id="outline" class="panel" hidden></aside>
+  <aside id="insert" class="panel" hidden>
+    <p class="panel-note">在正文上点右键可插入图片、脚注等。</p>
+    <button data-action="ruled" role="menuitemcheckbox" aria-checked="true">横线</button>
+    <button data-action="wrap" role="menuitemcheckbox" aria-checked="true">自动换行</button>
+    <button data-action="theme">自定义 CSS</button>
+  </aside>
+  <div id="context" class="panel menu" role="menu" aria-label="编辑菜单" tabindex="-1" hidden></div>
+  <div id="mathmenu" class="panel menu" role="menu" aria-label="代码与公式" tabindex="-1" hidden></div>
+  <footer><span id="stats"></span><span id="message" role="status"></span><div class="spacer"></div>
+    <button data-action="smaller" title="缩小 Ctrl+−">−</button><button id="scale" data-action="resetZoom" title="重置缩放 Ctrl+0">100%</button>
+    <button data-action="larger" title="放大 Ctrl++">＋</button>
+    <button data-action="global" title="Ctrl+Shift+F">全文检索</button><button data-action="quick" title="Ctrl+P">快速打开</button></footer>
+  <dialog id="theme"><form method="dialog"><strong>自定义排版 CSS</strong><p>用于阅读、导出和即时排版的正文样式。</p><textarea spellcheck="false" placeholder="h1 { color: #2563eb; }&#10;blockquote { border-left-color: teal; }"></textarea><div><button>取消</button><button value="apply">应用</button></div></form></dialog>
+  <script type="module" src="book.js"></script>
+</body>
+</html>

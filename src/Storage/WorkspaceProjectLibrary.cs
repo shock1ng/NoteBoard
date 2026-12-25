@@ -11,7 +11,7 @@ using Windows.UI.Xaml.Media;
 
 namespace JohnnyboardPdf
 {
-    internal enum WorkspaceKind { Pdf, Notebook, Board }
+    internal enum WorkspaceKind { Pdf, Notebook, Board, Folder }
 
     public sealed class WorkspaceProject : INotifyPropertyChanged
     {
@@ -21,15 +21,24 @@ namespace JohnnyboardPdf
         internal WorkspaceProject(RecentPdfEntry pdf)
             : this(pdf.Token, pdf.Name, WorkspaceKind.Pdf, pdf.LastOpened) => Pdf = pdf;
 
-        internal WorkspaceProject(string id, string name, WorkspaceKind kind, long opened)
+        internal WorkspaceProject(string id, string name, WorkspaceKind kind, long opened, string parent = "")
         {
             Id = id;
             this.name = name;
             Kind = kind;
             Opened = opened;
+            ParentId = parent ?? "";
         }
 
         internal string Id { get; }
+        internal string ParentId { get; }
+        internal bool IsFolder => Kind == WorkspaceKind.Folder;
+        internal bool Collapsed { get; set; }
+        internal string Match { get; set; }
+        internal uint? MatchPage { get; set; }
+        public Windows.UI.Xaml.Thickness Indent { get; internal set; }
+        internal WorkspaceProject Row() => Pdf != null ? new WorkspaceProject(Pdf) :
+            new WorkspaceProject(Id, Name, Kind, Opened, ParentId);
         internal WorkspaceKind Kind { get; }
         internal RecentPdfEntry Pdf { get; }
         internal long Opened { get; }
@@ -45,9 +54,10 @@ namespace JohnnyboardPdf
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name)));
             }
         }
-        public string Label => Kind == WorkspaceKind.Notebook ? "笔记本" : Kind == WorkspaceKind.Board ? "画板" : "PDF";
-        public string Subtitle => Pdf == null || string.IsNullOrEmpty(Pdf.Location) ? Label : Pdf.Location;
-        public string Glyph => Kind == WorkspaceKind.Notebook ? "\uE82D" : Kind == WorkspaceKind.Board ? "\uE7C3" : "\uEA90";
+        public string Label => IsFolder ? "文件夹" : Kind == WorkspaceKind.Notebook ? "笔记本" : Kind == WorkspaceKind.Board ? "画板" : "PDF";
+        public string Subtitle => Match ?? (Pdf == null || string.IsNullOrEmpty(Pdf.Location) ? Label : Pdf.Location);
+        public string Glyph => IsFolder ? (Collapsed ? "\uE76C" : "\uE70D") :
+            Kind == WorkspaceKind.Notebook ? "\uE82D" : Kind == WorkspaceKind.Board ? "\uE7C3" : "\uEA90";
 
         public ImageSource Thumbnail
         {
@@ -83,22 +93,26 @@ namespace JohnnyboardPdf
                 if (!Guid.TryParseExact(pair.Key, "N", out _) || !(pair.Value is ApplicationDataCompositeValue entry) ||
                     !entry.TryGetValue("name", out var name) || !(name is string title) ||
                     !entry.TryGetValue("type", out var type) || !(type is int kind) ||
-                    (kind != (int)WorkspaceKind.Notebook && kind != (int)WorkspaceKind.Board) ||
+                    (kind != (int)WorkspaceKind.Notebook && kind != (int)WorkspaceKind.Board && kind != (int)WorkspaceKind.Folder) ||
                     !entry.TryGetValue("opened", out var opened) || !(opened is long time))
                     continue;
-                yield return new WorkspaceProject(pair.Key, title, (WorkspaceKind)kind, time);
+                entry.TryGetValue("parent", out var parent);
+                yield return new WorkspaceProject(pair.Key, title, (WorkspaceKind)kind, time, parent as string);
             }
         }
 
-        internal async Task<WorkspaceProject> CreateAsync(WorkspaceKind kind)
+        internal async Task<WorkspaceProject> CreateAsync(WorkspaceKind kind, string parent = "", string title = null)
         {
             if (kind == WorkspaceKind.Pdf)
                 throw new ArgumentOutOfRangeException(nameof(kind));
             var names = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
-            foreach (var entry in GetEntries())
+            var entries = new List<WorkspaceProject>(GetEntries());
+            if (parent != "" && !entries.Exists(p => p.IsFolder && p.Id == parent))
+                throw new InvalidDataException("目标文件夹不存在。");
+            foreach (var entry in entries)
                 names.Add(entry.Name);
             var project = new WorkspaceProject(Guid.NewGuid().ToString("N"),
-                NextName(kind, names), kind, DateTime.UtcNow.Ticks);
+                title ?? NextName(kind, names), kind, DateTime.UtcNow.Ticks, parent);
             var external = WorkspaceStorage.Current;
             if (external == null)
                 return StoreLocal(project);
@@ -127,7 +141,7 @@ namespace JohnnyboardPdf
 
         internal WorkspaceProject Open(WorkspaceProject project)
         {
-            var opened = new WorkspaceProject(project.Id, project.Name, project.Kind, DateTime.UtcNow.Ticks);
+            var opened = new WorkspaceProject(project.Id, project.Name, project.Kind, DateTime.UtcNow.Ticks, project.ParentId);
             if (WorkspaceStorage.Current == null)
                 return StoreLocal(opened);
             // Merely viewing a synced project should not generate a cloud write.
@@ -135,9 +149,14 @@ namespace JohnnyboardPdf
             return opened;
         }
 
-        internal async Task<WorkspaceProject> RenameAsync(WorkspaceProject project, string name)
+        internal async Task<WorkspaceProject> RenameAsync(WorkspaceProject project, string name, string parent = null)
         {
-            var renamed = new WorkspaceProject(project.Id, name, project.Kind, project.Opened);
+            if (parent != null)
+            {
+                foreach (var ancestor in new ProjectTree(GetEntries()).Ancestors(parent))
+                    if (ancestor.Id == project.Id) throw new InvalidDataException("不能移动到自己的子目录。");
+            }
+            var renamed = new WorkspaceProject(project.Id, name, project.Kind, project.Opened, parent ?? project.ParentId);
             if (WorkspaceStorage.Current == null)
                 return StoreLocal(renamed);
             await WorkspaceStorage.Current.UpdateAsync(new[] { renamed });
@@ -148,7 +167,8 @@ namespace JohnnyboardPdf
         {
             Index.Values[project.Id] = new ApplicationDataCompositeValue
             {
-                { "name", project.Name }, { "type", (int)project.Kind }, { "opened", project.Opened }
+                { "name", project.Name }, { "type", (int)project.Kind }, { "opened", project.Opened },
+                { "parent", project.ParentId }
             };
             return project;
         }
@@ -200,6 +220,9 @@ namespace JohnnyboardPdf
 
         internal async Task RemoveAsync(WorkspaceProject project)
         {
+            if (project.IsFolder)
+                foreach (var child in GetEntries())
+                    if (child.ParentId == project.Id) throw new InvalidDataException("文件夹不为空。");
             var external = WorkspaceStorage.Current;
             var folder = await WorkspaceStorage.Root.TryGetItemAsync(FolderName) as StorageFolder;
             var file = folder == null ? null : await folder.TryGetItemAsync(project.Id + ".json") as StorageFile;

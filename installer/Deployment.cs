@@ -9,6 +9,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
 using System.Threading.Tasks;
 using Windows.ApplicationModel;
+using Windows.Foundation;
 using Windows.Management.Deployment;
 using ProcessorArchitecture = Windows.System.ProcessorArchitecture;
 
@@ -19,13 +20,15 @@ namespace NoteBoard.Setup
     internal static class Deployment
     {
         private const string Family = "JohnnyboardPDF_48fceq8rgjs94";
-        private static readonly Version Target = new Version(1, 4, 53, 0);
+        private static readonly Version Target = new Version(1, 4, 54, 0);
 
         internal static readonly (string File, string Name, Version Minimum)[] Dependencies =
         {
-            ("Dependencies/Microsoft.VCLibs.x64.14.00.appx", "Microsoft.VCLibs.140.00", new Version(14, 0, 22929, 0)),
+            ("Dependencies/Microsoft.UI.Xaml.2.8.appx", "Microsoft.UI.Xaml.2.8", new Version(8, 2501, 31001, 0)),
             ("Dependencies/Microsoft.NET.Native.Framework.2.2.appx", "Microsoft.NET.Native.Framework.2.2", new Version(2, 2, 29512, 0)),
-            ("Dependencies/Microsoft.NET.Native.Runtime.2.2.appx", "Microsoft.NET.Native.Runtime.2.2", new Version(2, 2, 28604, 0))
+            ("Dependencies/Microsoft.NET.Native.Runtime.2.2.appx", "Microsoft.NET.Native.Runtime.2.2", new Version(2, 2, 28604, 0)),
+            ("Dependencies/Microsoft.VCLibs.x64.14.00.appx", "Microsoft.VCLibs.140.00", new Version(14, 0, 33519, 0)),
+            ("Dependencies/Microsoft.VCLibs.x64.14.00.Desktop.appx", "Microsoft.VCLibs.140.00.UWPDesktop", new Version(14, 0, 33728, 0))
         };
 
         private static Version VersionOf(Package package)
@@ -131,7 +134,12 @@ namespace NoteBoard.Setup
                 .Select(dep => dep.File).ToArray();
         }
 
-        internal static async Task InstallAsync(Payload payload)
+        // Returns the running operation instead of awaiting it here. PackageManager can drop the
+        // completion callback once the operation's RCW is collected, which leaves the await pending
+        // forever while Windows finishes the deployment anyway. CsWinRT retains the RCW through the
+        // returned task (microsoft/CsWinRT#1720, #2607), but that fix does not cover the .NET Framework
+        // projection used here, so the caller has to hold the operation itself.
+        internal static IAsyncOperationWithProgress<DeploymentResult, DeploymentProgress> BeginInstall(Payload payload)
         {
             var plan = Inspect();
             if (plan != Plan.Install && plan != Plan.Update)
@@ -143,10 +151,15 @@ namespace NoteBoard.Setup
 
             var manager = new PackageManager();
             var dependencies = MissingFrameworks(manager).Select(payload.Extract).ToArray();
-            var result = await manager.AddPackageAsync(payload.Extract(Payload.MainPackage), dependencies,
+            return manager.AddPackageAsync(payload.Extract(Payload.MainPackage), dependencies,
                 DeploymentOptions.None);
-            if (!result.IsRegistered || Inspect() != Plan.Current)
-                throw result.ExtendedErrorCode ?? new InvalidDataException("Windows 未完成应用注册，请重新检查安装状态。");
+        }
+
+        // The registered package is the authority, so a lost completion callback is still recoverable.
+        internal static void VerifyInstall(DeploymentResult result)
+        {
+            if (Inspect() == Plan.Current) return;
+            throw result?.ExtendedErrorCode ?? new InvalidDataException("Windows 未完成应用注册，请重新检查安装状态。");
         }
 
         internal static async Task LaunchAsync()

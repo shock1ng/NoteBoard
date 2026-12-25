@@ -248,6 +248,47 @@ namespace JohnnyboardPdf
 
         private static string Number(double value) => value.ToString("0.#####", Invariant);
 
+        internal sealed class NotebookPages
+        {
+            private readonly PdfWriter writer;
+            private readonly int count;
+            private int next;
+
+            internal NotebookPages(Stream output, int pageCount)
+            {
+                if (pageCount < 1 || pageCount > 100000) throw new InvalidDataException();
+                count = pageCount;
+                writer = new PdfWriter(output, 2 + count * 3);
+                writer.WriteHeader();
+                writer.StartObject(1);
+                writer.Write("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+                writer.StartObject(2);
+                writer.Write("<< /Type /Pages /Count " + Integer(count) + " /Kids [");
+                for (int n = 0; n < count; ++n) writer.Write(Integer(PageObject(n)) + " 0 R ");
+                writer.Write("] >>\nendobj\n");
+            }
+
+            internal void Add(int index, byte[] jpeg, int width, int height)
+            {
+                if (index != next++ || index >= count || width <= 0 || height <= 0 ||
+                    jpeg.Length < 2 || jpeg[0] != 0xff || jpeg[1] != 0xd8) throw new InvalidDataException();
+                int id = PageObject(index);
+                string h = Number(595d * height / width);
+                writer.StartObject(id);
+                writer.Write($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 {h}] " +
+                    $"/Resources << /XObject << /Im {Integer(id + 1)} 0 R >> >> /Contents {Integer(id + 2)} 0 R >>\nendobj\n");
+                writer.StartObject(id + 1);
+                writer.Write($"<< /Type /XObject /Subtype /Image /Width {Integer(width)} /Height {Integer(height)} " +
+                    $"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {Integer(jpeg.Length)} >>\nstream\n");
+                writer.Write(jpeg);
+                writer.Write("\nendstream\nendobj\n");
+                writer.StartObject(id + 2);
+                string content = $"q 595 0 0 {h} 0 0 cm /Im Do Q\n";
+                writer.Write($"<< /Length {Integer(content.Length)} >>\nstream\n{content}endstream\nendobj\n");
+                if (next == count) writer.Finish();
+            }
+        }
+
         private sealed class PdfWriter
         {
             private readonly Stream _output;

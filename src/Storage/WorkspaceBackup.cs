@@ -110,6 +110,8 @@ namespace JohnnyboardPdf
                         await writer.WriteAsync(record);
                     projects.Add(new JsonObject
                     {
+                        ["id"] = JsonValue.CreateStringValue(project.Id),
+                        ["parent"] = JsonValue.CreateStringValue(only == null ? project.ParentId : ""),
                         ["name"] = JsonValue.CreateStringValue(project.Name),
                         ["kind"] = JsonValue.CreateStringValue(project.Kind.ToString())
                     });
@@ -207,25 +209,37 @@ namespace JohnnyboardPdf
                 else if (format == Format)
                 {
                     var names = new HashSet<string>(library.GetEntries().Select(p => p.Name), StringComparer.CurrentCultureIgnoreCase);
+                    var records = manifest.GetNamedArray("projects");
+                    var ids = new Dictionary<string, string>();
+                    foreach (var value in records)
+                    {
+                        var id = value.GetObject().GetNamedString("id", "");
+                        if (id == "") continue;
+                        if (!Guid.TryParseExact(id, "N", out _) || ids.ContainsKey(id)) throw new InvalidDataException();
+                        ids.Add(id, Guid.NewGuid().ToString("N"));
+                    }
                     int i = 0;
-                    foreach (var value in manifest.GetNamedArray("projects"))
+                    foreach (var value in records)
                     {
                         var item = value.GetObject();
                         var kind = item.GetNamedString("kind");
                         var name = item.GetNamedString("name");
-                        if ((kind != "Board" && kind != "Notebook") || string.IsNullOrWhiteSpace(name) || name.Length > 160)
+                        if ((kind != "Board" && kind != "Notebook" && kind != "Folder") || string.IsNullOrWhiteSpace(name) || name.Length > 160)
                             throw new InvalidDataException();
                         var title = name;
                         for (int n = 1; !names.Add(title); n++)
                             title = name.Substring(0, Math.Min(name.Length, 144)) + "（恢复 " + n.ToString(Invariant) + "）";
-                        var project = new WorkspaceProject(Guid.NewGuid().ToString("N"), title,
-                            kind == "Board" ? WorkspaceKind.Board : WorkspaceKind.Notebook, DateTime.UtcNow.Ticks);
+                        string id = item.GetNamedString("id", ""), parent = item.GetNamedString("parent", "");
+                        if (parent != "" && !ids.ContainsKey(parent)) throw new InvalidDataException();
+                        var project = new WorkspaceProject(id == "" ? Guid.NewGuid().ToString("N") : ids[id], title,
+                            (WorkspaceKind)Enum.Parse(typeof(WorkspaceKind), kind), DateTime.UtcNow.Ticks, parent == "" ? "" : ids[parent]);
                         var entry = Take(zip, "projects/" + (i++).ToString(Invariant) + ".json", 160 * MB);
                         var file = await ExtractAsync(entry, project.Id + ".json");
                         var content = WorkspaceProjectLibrary.ParseRecord(await FileIO.ReadTextAsync(file));
                         CreativeCanvas.ValidateBackup(content.Canvas);
                         projects.Add(project, file);
                     }
+                    ProjectTree.Validate(projects.Keys);
                     i = 0;
                     foreach (var value in manifest.GetNamedArray("documents"))
                         await StageDocumentAsync(zip, "documents/" + (i++).ToString(Invariant) + "/", value.GetObject());

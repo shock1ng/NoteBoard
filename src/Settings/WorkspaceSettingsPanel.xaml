@@ -194,7 +194,7 @@
                                         </VisualState>
                                     </VisualStateGroup>
                                 </VisualStateManager.VisualStateGroups>
-                                <Grid x:Name="Root">
+                                <Grid x:Name="Root" Background="Transparent">
                                     <Border x:Name="Background" Background="{TemplateBinding Background}"
                                             BorderBrush="{TemplateBinding BorderBrush}"
                                             BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6"/>
@@ -285,7 +285,7 @@
                                         <VisualState x:Name="Indeterminate"/>
                                     </VisualStateGroup>
                                 </VisualStateManager.VisualStateGroups>
-                                <Grid x:Name="Root">
+                                <Grid x:Name="Root" Background="Transparent">
                                     <Border x:Name="HoverOverlay" CornerRadius="6"
                                             Background="{StaticResource HoverFillBrush}" Opacity="0"
                                             IsHitTestVisible="False"/>
@@ -474,6 +474,8 @@
                     <TextBlock Style="{StaticResource CardTitle}" Text="数据保存位置"/>
                     <TextBlock x:Name="LocationLabel" Style="{StaticResource CardDesc}" MaxLines="2"
                                TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock x:Name="LocationNote" Style="{StaticResource CardDesc}" MaxLines="2"
+                               TextWrapping="Wrap" FontSize="11"/>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
                     <Button x:Name="ResetLocation" Style="{StaticResource StepButton}" Width="32" Height="32"
@@ -570,19 +572,22 @@
                         BorderBrush="{StaticResource DividerBrush}" BorderThickness="1" Padding="2"
                         VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
-                        <RadioButton x:Name="NavyChoice" Style="{StaticResource Segment}" AutomationProperties.Name="深蓝主题">
+                        <RadioButton x:Name="NavyChoice" Style="{StaticResource Segment}" AutomationProperties.Name="深蓝主题"
+                                     Checked="ThemeChoice_Checked">
                             <StackPanel Orientation="Horizontal" Spacing="5">
                                 <Ellipse Width="9" Height="9" Fill="#284F8B" Stroke="#7198D1" StrokeThickness="1"/>
                                 <TextBlock Text="深蓝" FontSize="12"/>
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton x:Name="GraphiteChoice" Style="{StaticResource Segment}" AutomationProperties.Name="石墨主题">
+                        <RadioButton x:Name="GraphiteChoice" Style="{StaticResource Segment}" AutomationProperties.Name="石墨主题"
+                                     Checked="ThemeChoice_Checked">
                             <StackPanel Orientation="Horizontal" Spacing="5">
                                 <Ellipse Width="9" Height="9" Fill="#3A4350" Stroke="#9CA7B7" StrokeThickness="1"/>
                                 <TextBlock Text="石墨" FontSize="12"/>
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton x:Name="LightChoice" Style="{StaticResource Segment}" AutomationProperties.Name="浅色主题">
+                        <RadioButton x:Name="LightChoice" Style="{StaticResource Segment}" AutomationProperties.Name="浅色主题"
+                                     Checked="ThemeChoice_Checked">
                             <StackPanel Orientation="Horizontal" Spacing="5">
                                 <Ellipse Width="9" Height="9" Fill="#F3F6FA" Stroke="#919EB1" StrokeThickness="1"/>
                                 <TextBlock Text="浅色" FontSize="12"/>

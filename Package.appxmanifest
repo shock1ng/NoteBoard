@@ -4,7 +4,7 @@
          xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap mp rescap">
-  <Identity Name="JohnnyboardPDF" Publisher="CN=Johnnyboard PDF" Version="1.4.53.0" />
+  <Identity Name="JohnnyboardPDF" Publisher="CN=Johnnyboard PDF" Version="1.4.54.0" />
   <mp:PhoneIdentity PhoneProductId="0ff58e7a-3af3-47c7-ac78-dc1f68ad2b31"
                     PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 
@@ -25,7 +25,7 @@
   <Applications>
     <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="JohnnyboardPdf.App">
       <uap:VisualElements DisplayName="NoteBoard"
-                          Description="阅读和批注 PDF 文档"
+                          Description="横线笔记、Markdown 写作、自由画板和 PDF 批注"
                           Square150x150Logo="Assets\Square150x150Logo.png"
                           Square44x44Logo="Assets\Square44x44Logo.png"
                           BackgroundColor="transparent">
@@ -42,10 +42,38 @@
             </uap:SupportedFileTypes>
           </uap:FileTypeAssociation>
         </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="noteboardtext">
+            <uap:DisplayName>NoteBoard 文本笔记</uap:DisplayName>
+            <uap:Logo>Assets\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.txt</uap:FileType>
+              <uap:FileType>.md</uap:FileType>
+              <uap:FileType>.markdown</uap:FileType>
+              <uap:FileType>.html</uap:FileType>
+              <uap:FileType>.htm</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+        <!-- The documents library only opens extensions declared here. The default
+             library lives in Documents so uninstalling the app keeps the data. -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="noteboarddata">
+            <uap:DisplayName>NoteBoard 资料库数据</uap:DisplayName>
+            <uap:Logo>Assets\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.json</uap:FileType>
+              <uap:FileType>.png</uap:FileType>
+              <uap:FileType>.isf</uap:FileType>
+              <uap:FileType>.tmp</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
       </Extensions>
     </Application>
   </Applications>
   <Capabilities>
     <rescap:Capability Name="confirmAppClose"/>
+    <uap:Capability Name="documentsLibrary"/>
   </Capabilities>
 </Package>

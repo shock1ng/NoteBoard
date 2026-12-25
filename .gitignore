@@ -6,6 +6,7 @@ BundleArtifacts/
 .build/
 .deploy/
 .nuget-packages/
+node_modules/
 *.log
 *.appxsym
 *.msix

@@ -11,12 +11,13 @@ namespace NoteBoard.Setup
     // Only the original, published archive is accepted. Never read a loose package or certificate.
     internal sealed class Payload : IDisposable
     {
-        internal const string ArchiveHash = "57633481B3CB76EA36F1BBA3D9AD0B6B9AC14E04E05B2C1C3E6579DCFC675926";
+        internal const string ArchiveHash = "E0A4D2C850AA358D01548DC9D6B0E833860F1E2CD41996DB63E5F2C9FA0E2ADC";
         internal const string CertificateHash = "873DC7142415B1541685638FFD999A6A511A94898AF717B3925BDFB2C26432F8";
-        internal const string MainPackage = "NoteBoard-0.2.0-x64.msix";
+        internal const string MainPackage = "NoteBoard-0.3.0-x64.msix";
         private readonly ZipArchive archive;
         private readonly List<string> files = new List<string>();
         private string directory;
+        private bool retained;
 
         internal static Stream Resource(string name)
         {
@@ -63,7 +64,7 @@ namespace NoteBoard.Setup
 
         internal string License()
         {
-            using (var reader = new StreamReader(archive.GetEntry("Markdig.txt").Open()))
+            using (var reader = new StreamReader(archive.GetEntry("ThirdPartyNotices.txt").Open()))
                 return reader.ReadToEnd();
         }
 
@@ -85,10 +86,16 @@ namespace NoteBoard.Setup
             return new Uri(path);
         }
 
+        // Closing the window while Windows is still reading the package must not delete it.
+        internal void Retain()
+        {
+            retained = true;
+        }
+
         public void Dispose()
         {
             archive.Dispose();
-            if (directory == null) return;
+            if (directory == null || retained) return;
             // Never recurse into the temporary directory or remove unrelated files.
             try
             {

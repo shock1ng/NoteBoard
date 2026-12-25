@@ -160,7 +160,7 @@
                 </StackPanel>
             </Button>
             <ScrollViewer x:Name="ToolScroll" Grid.Column="1" HorizontalAlignment="Left"
-                          HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto"
+                          HorizontalScrollBarVisibility="Hidden" HorizontalScrollMode="Auto"
                           VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
                 <StackPanel x:Name="ToolRail" Orientation="Horizontal" Spacing="5">
                     <ToggleButton x:Name="SelectButton" Style="{StaticResource ModeButton}" Tag="Select" Click="Mode_Click"
@@ -263,6 +263,7 @@
         </Border>
         <Canvas x:Name="ToolOverlay" Grid.RowSpan="2" Canvas.ZIndex="3" IsHitTestVisible="False"/>
         <Grid x:Name="CanvasBody" Grid.Row="1">
+        <Grid x:Name="DocumentHost" Visibility="Collapsed" Background="{StaticResource NotebookPaperBrush}"/>
         <ContentControl x:Name="FocusHost" HorizontalContentAlignment="Stretch"
                         VerticalContentAlignment="Stretch" IsTabStop="True"
                         AutomationProperties.Name="绘图画布" KeyDown="Viewport_KeyDown">
@@ -270,7 +271,7 @@
                 PointerPressed="Viewport_PointerPressed" PointerMoved="Viewport_PointerMoved"
                 PointerReleased="Viewport_PointerReleased" PointerCaptureLost="Viewport_PointerCaptureLost"
                 PointerCanceled="Viewport_PointerCaptureLost" PointerWheelChanged="Viewport_PointerWheelChanged"
-                DoubleTapped="Viewport_DoubleTapped">
+                DoubleTapped="Viewport_DoubleTapped" RightTapped="Viewport_RightTapped">
             <Canvas x:Name="Scene" IsHitTestVisible="False">
                 <Canvas.RenderTransform>
                     <TransformGroup>

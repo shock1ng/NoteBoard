@@ -39,7 +39,7 @@ namespace JohnnyboardPdf
         private const string OpenPdfError = "无法打开 PDF";
         private const string ChangePageError = "无法切换页面";
         private const string LoadingNotes = "正在加载批注…";
-        private static string NotesSaved => WorkspaceStorage.Current == null ? "批注已保存到此设备。" : "批注已保存到自定义文件夹。";
+        private static string NotesSaved => WorkspaceStorage.IsCustom ? "批注已保存到自定义文件夹。" : "批注已保存到此设备。";
         private const string SaveNotesError = "无法保存批注。";
         private const double DockMargin = 10;
         // The floating dock is wider/taller than its compact button rail.
@@ -122,7 +122,9 @@ namespace JohnnyboardPdf
             layoutReady = true;
             SetProjectsLayout();
             SetDockLayout();
-            if (!WorkspaceStorage.HasSelection)
+            // PrepareStorageAsync refreshes again once the library is known; this first pass
+            // only fills the list while startup is still resolving the default location.
+            if (WorkspaceStorage.Current == null)
                 RefreshProjects();
             InkSample.Fill = sampleBrush;
             syncingTools = false;
@@ -134,7 +136,12 @@ namespace JohnnyboardPdf
         internal Task OpenFilesAsync(IReadOnlyList<StorageFile> files)
         {
             startupHandled = true;
-            return RunActionAsync(() => LoadFilesAsync(files), OpenPdfError);
+            return RunActionAsync(async () =>
+            {
+                foreach (var file in files.Where(f => TextFormats.Contains(f.FileType.ToLowerInvariant())))
+                    await ImportNotebookAsync(file, "");
+                await LoadFilesAsync(files.Where(f => f.FileType.Equals(".pdf", StringComparison.OrdinalIgnoreCase)).ToArray());
+            }, "无法打开文件");
         }
 
         internal async Task SaveNotesAsync()
@@ -428,11 +435,12 @@ namespace JohnnyboardPdf
 
         private async void Export_Click(object sender, RoutedEventArgs e)
         {
-            if (!showingPdf || session == null || currentInkKey == null)
+            if (activeCreative?.Kind == WorkspaceKind.Notebook)
             {
+                await SaveNotebookAsAsync();
                 return;
             }
-
+            if (!showingPdf || session == null || currentInkKey == null) return;
             await RunActionAsync(async () =>
             {
                 using (var cancellation = new CancellationTokenSource())
@@ -599,7 +607,7 @@ namespace JohnnyboardPdf
             return $"请重试，或关闭并重新打开文档。错误代码：0x{error.HResult:X8}";
         }
 
-        private sealed class WorkspaceActionException : Exception
+        internal sealed class WorkspaceActionException : Exception
         {
             internal WorkspaceActionException(string message) : base(message)
             {
@@ -612,11 +620,10 @@ namespace JohnnyboardPdf
             bool inkEnabled = enabled && currentInkKey != null;
             bool creativeEditing = creativeCanvas != null && !busy;
             HomeButton.IsEnabled = SettingsButton.IsEnabled = ProjectList.IsEnabled =
-                AddProjectsButton.IsEnabled = RecentProjects.IsEnabled = NotebookHost.IsEnabled = CreativeHost.IsEnabled = !busy;
+                AddProjectsButton.IsEnabled = RecentProjects.IsEnabled = CreativeHost.IsEnabled = !busy;
             FullScreenButton.IsEnabled = !busy && HasEditingWorkspace;
             CreativePanel.IsHitTestVisible = !busy;
-            ExportButton.IsEnabled = inkEnabled;
-            InkBackupButton.IsEnabled = CompactMenu.IsEnabled = AutoSaveBadge.IsEnabled = !busy;
+            FileButton.IsEnabled = CompactMenu.IsEnabled = AutoSaveBadge.IsEnabled = !busy;
             SaveButton.IsEnabled = creativeEditing || inkEnabled;
             SetCreativeQuickTools(!showingPdf && creativeCanvas != null);
             bool showQuickTools = showingPdf || creativeQuickTools;

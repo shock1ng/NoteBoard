@@ -48,7 +48,7 @@ namespace JohnnyboardPdf
             bool compact = width < 680;
             CompactMenu.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
             ThemeButton.Visibility = SettingsButton.Visibility = FullScreenButton.Visibility =
-                ExportButton.Visibility = InkBackupButton.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+                compact ? Visibility.Collapsed : Visibility.Visible;
             UndoDivider.Visibility = TopUndo.Visibility = TopRedo.Visibility =
                 width < 450 ? Visibility.Collapsed : Visibility.Visible;
             LayoutCreativeTools();
@@ -83,11 +83,45 @@ namespace JohnnyboardPdf
             }
             Item("设置", SettingsButton_Click);
             Item("进入全屏", FullScreen_Click, FullScreenButton.IsEnabled);
-            if (showingPdf)
-                Item("导出带批注的副本", Export_Click, ExportButton.IsEnabled);
-            menu.Items.Add(new MenuFlyoutSeparator());
-            AddBackupCommands(menu);
             menu.ShowAt(CompactMenu);
+        }
+
+        private void FileButton_Click(object sender, RoutedEventArgs e)
+        {
+            var menu = new MenuFlyout { XamlRoot = XamlRoot, Placement = Windows.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft };
+            void Item(string text, Symbol icon, RoutedEventHandler onClick, string shortcut = "", bool enabled = true)
+            {
+                var item = new MenuFlyoutItem { Text = text, Icon = new SymbolIcon(icon),
+                    KeyboardAcceleratorTextOverride = shortcut, IsEnabled = enabled };
+                item.Click += onClick;
+                menu.Items.Add(item);
+            }
+            // Creating folders and boards only ever targets the library root, so those
+            // entries live in the library menu. Ctrl+N stays here beside the current document.
+            Item("新建笔记本", Symbol.Add, (s, a) => BookCommand(this, "new"), "Ctrl+N");
+            menu.Items.Add(new MenuFlyoutSeparator());
+            Item("导入文档…", Symbol.OpenFile, ImportNotebook_Click, "Ctrl+O");
+            Item("打开 PDF…", Symbol.Document, Open_Click);
+            Item("快速打开", Symbol.Find, (s, a) => FocusLibrary(true), "Ctrl+P");
+            menu.Items.Add(new MenuFlyoutSeparator());
+            Item("保存", Symbol.Save, Save_Click, "Ctrl+S", activeCreative != null || showingPdf && currentInkKey != null);
+            if (showingPdf)
+                Item("导出带批注的副本…", Symbol.Download, Export_Click, enabled: currentInkKey != null);
+            else
+            {
+                bool note = activeCreative?.Kind == WorkspaceKind.Notebook;
+                Item("另存为…", Symbol.SaveLocal, Export_Click, "Ctrl+Shift+S", note);
+                if (note)
+                {
+                    Item("导出为 PDF…", Symbol.Download, async (s, a) => await SaveNotebookAsAsync(".pdf"));
+                    Item("导出为图片…", Symbol.Pictures, async (s, a) => await SaveNotebookAsAsync(".png"));
+                }
+            }
+            menu.Items.Add(new MenuFlyoutSeparator());
+            var backup = new MenuFlyoutSubItem { Text = "备份与恢复", Icon = new SymbolIcon(Symbol.Folder) };
+            AddBackupCommands(backup);
+            menu.Items.Add(backup);
+            menu.ShowAt(FileButton);
         }
 
         internal void UpdateWindowChromeAppearance()

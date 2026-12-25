@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Data.Json;
+using Windows.Devices.Input;
 using Windows.Foundation;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Shapes;
 
@@ -15,6 +18,13 @@ namespace JohnnyboardPdf
         private const string DrawingClipboardFormat = "MySurfaceBoard.Drawing.Selection.v1";
         private const int MaxOutlinePoints = 384;
         private const double SelectionDragThreshold = 4;
+        // One step scales the short/long axis ratio by 1.25 toward 1:1, or
+        // divides it by 1.25 away from it, so the two commands are exact inverses.
+        private const double ShapeAspectStep = 0.25;
+        // Flattening stops here. A thinner shape would vanish under its own
+        // stroke and the command would look like it did nothing.
+        private const double ShapeShortSideFloor = 12;
+        private MenuFlyout objectMenu;
         private readonly List<Point> regionOutline = new List<Point>();
         private readonly List<RegionPart> regionSelection = new List<RegionPart>();
         private readonly List<RegionPreview> regionPreviews = new List<RegionPreview>();
@@ -665,6 +675,299 @@ namespace JohnnyboardPdf
                 SelectRegionItems(items);
             NotifyChanged();
             FocusHost.Focus(FocusState.Programmatic);
+        }
+
+        // Right-clicking an object opens its commands. This runs before every
+        // tool-specific branch in Viewport_PointerPressed so the notebook's
+        // single-click-on-a-rule path cannot swallow the click.
+        private bool BeginObjectMenu(PointerRoutedEventArgs e)
+        {
+            var point = e.GetCurrentPoint(Viewport);
+            if (point.PointerDevice.PointerDeviceType != PointerDeviceType.Mouse ||
+                !point.Properties.IsRightButtonPressed)
+                return false;
+            e.Handled = true;
+            if (!ready || capturedPointer.HasValue)
+                return true;
+            ShowObjectMenu(World(point.Position), point.Position);
+            return true;
+        }
+
+        private void Viewport_RightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            // Touch and pen raise RightTapped for press-and-hold. That gesture
+            // already belongs to hold-to-drag, so only the mouse may open a menu.
+            if (e.PointerDeviceType != PointerDeviceType.Mouse)
+                return;
+            // A right-click inside the text editor belongs to the TextBox's own
+            // cut/copy/paste menu.
+            if (InsideEditor(e.OriginalSource as DependencyObject))
+                return;
+            // PointerPressed already opens the menu for a mouse right-click.
+            // This handler only covers the cases where that path returned early,
+            // so it must never open a second menu over the first one.
+            if (!ready || capturedPointer.HasValue || objectMenu != null)
+            {
+                e.Handled = true;
+                return;
+            }
+            e.Handled = true;
+            Point position = e.GetPosition(Viewport);
+            ShowObjectMenu(World(position), position);
+        }
+
+        private void ShowObjectMenu(Point location, Point anchor)
+        {
+            HideObjectMenu();
+            CloseEditor(true);
+            CancelGesture();
+            int hit = FindObject(location, false);
+            if (hit >= 0)
+                Select(hit);
+            else if (regionSelection.Count == 0)
+                Select(-1);
+
+            var menu = new MenuFlyout { Placement = FlyoutPlacementMode.Bottom };
+            if (hit >= 0)
+            {
+                var target = objects[hit];
+                AddLayerActions(menu, target);
+                AddShapeActions(menu, target);
+                menu.Items.Add(new MenuFlyoutSeparator());
+                ObjectMenuItem(menu, "复制", "\uE8C8", "Ctrl+C", () => CopySelection(false));
+                ObjectMenuItem(menu, "剪切", "\uE8C6", "Ctrl+X", () => CopySelection(true));
+                ObjectMenuItem(menu, "删除", "\uE74D", "Delete", RemoveSelected);
+            }
+            else if (regionSelection.Count > 0)
+            {
+                ObjectMenuItem(menu, "复制选区", "\uE8C8", "Ctrl+C", () => CopySelection(false));
+                ObjectMenuItem(menu, "剪切选区", "\uE8C6", "Ctrl+X", () => CopySelection(true));
+                ObjectMenuItem(menu, "删除选区", "\uE74D", "Delete", RemoveSelected);
+            }
+            else if (ClipboardHasContent())
+                ObjectMenuItem(menu, "粘贴", "\uE77F", "Ctrl+V", () => _ = PasteAsync(location));
+            else
+                return;
+
+            objectMenu = menu;
+            menu.Closed += (sender, args) =>
+            {
+                if (objectMenu == menu)
+                    objectMenu = null;
+            };
+            if (Viewport.XamlRoot != null)
+                menu.XamlRoot = Viewport.XamlRoot;
+            // Anchor at the click so the menu opens beside the object instead of
+            // under the whole viewport. MenuFlyout flips itself near an edge.
+            menu.ShowAt(Viewport, new FlyoutShowOptions { Position = anchor });
+        }
+
+        private void HideObjectMenu()
+        {
+            var menu = objectMenu;
+            objectMenu = null;
+            menu?.Hide();
+        }
+
+        private static bool ClipboardHasContent()
+        {
+            try
+            {
+                var clipboard = Clipboard.GetContent();
+                return clipboard.Contains(DrawingClipboardFormat) ||
+                    clipboard.Contains(StandardDataFormats.Bitmap) ||
+                    clipboard.Contains(StandardDataFormats.StorageItems) ||
+                    clipboard.Contains(StandardDataFormats.Text);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private void ObjectMenuItem(MenuFlyout menu, string text, string glyph, string shortcut, Action invoke)
+        {
+            var item = new MenuFlyoutItem
+            {
+                Text = text,
+                Icon = new FontIcon { FontFamily = new FontFamily("Segoe MDL2 Assets"), Glyph = glyph },
+                KeyboardAcceleratorTextOverride = shortcut
+            };
+            item.Click += (sender, args) => invoke();
+            menu.Items.Add(item);
+        }
+
+        private void AddLayerActions(MenuFlyout menu, DrawingObject item)
+        {
+            int index = objects.IndexOf(item);
+            int last = objects.Count - 1;
+            void Layer(string text, string glyph, int destination, bool enabled)
+            {
+                var entry = new MenuFlyoutItem
+                {
+                    Text = text,
+                    Icon = new FontIcon { FontFamily = new FontFamily("Segoe MDL2 Assets"), Glyph = glyph },
+                    IsEnabled = enabled
+                };
+                entry.Click += (sender, args) => MoveObjectLayer(item, destination);
+                menu.Items.Add(entry);
+            }
+            Layer("置于顶层", "\uE74A", last, index < last);
+            Layer("上移一层", "\uE70E", index + 1, index < last);
+            Layer("下移一层", "\uE70D", index - 1, index > 0);
+            Layer("置于底层", "\uE74B", 0, index > 0);
+        }
+
+        // The object list, its visuals and Objects.Children share one index order,
+        // and that order is the z-order. RenderAll rebuilds all three together so
+        // they can never drift apart.
+        private void MoveObjectLayer(DrawingObject item, int destination)
+        {
+            CancelGesture();
+            CloseEditor(true);
+            // Resolve after the editor commit: saving an empty text box removes
+            // an object and shifts every later index.
+            int index = objects.IndexOf(item);
+            if (index < 0)
+                return;
+            int target = (int)Clamp(destination, 0, objects.Count - 1);
+            if (target == index)
+                return;
+            Remember();
+            objects.RemoveAt(index);
+            objects.Insert(target, item);
+            selected = target;
+            RenderAll();
+            Select(target);
+            NotifyChanged();
+        }
+
+        private void AddShapeActions(MenuFlyout menu, DrawingObject item)
+        {
+            if (item.Kind != ObjectKind.Rectangle && item.Kind != ObjectKind.Ellipse &&
+                !IsSegmentShape(item.Kind))
+                return;
+            menu.Items.Add(new MenuFlyoutSeparator());
+            void Shape(string text, string glyph, bool enabled, Func<DrawingObject, bool> reshape)
+            {
+                var entry = new MenuFlyoutItem
+                {
+                    Text = text,
+                    Icon = new FontIcon { FontFamily = new FontFamily("Segoe MDL2 Assets"), Glyph = glyph },
+                    IsEnabled = enabled
+                };
+                entry.Click += (sender, args) => ReshapeObject(item, reshape);
+                menu.Items.Add(entry);
+            }
+
+            if (IsSegmentShape(item.Kind))
+            {
+                Shape("水平", "\uE62C", Math.Abs(item.H) > 0.01, shape => AlignSegment(shape, 0));
+                Shape("45°", "\uE7AD", Math.Abs(item.W) > 0.01 || Math.Abs(item.H) > 0.01,
+                    shape => AlignSegment(shape, Math.PI / 4));
+                Shape("垂直", "\uE784", Math.Abs(item.W) > 0.01, shape => AlignSegment(shape, Math.PI / 2));
+                return;
+            }
+
+            bool square = Math.Abs(item.W - item.H) <= 0.5;
+            Shape(item.Kind == ObjectKind.Ellipse ? "正圆" : "正方形", "\uEA3A", !square, SquareShape);
+            Shape(item.Kind == ObjectKind.Ellipse ? "更圆一些" : "更接近正方形", "\uE91B",
+                !square, shape => AdjustAspect(shape, ShapeAspectStep));
+            Shape(item.Kind == ObjectKind.Ellipse ? "更扁一些" : "更扁长", "\uE91C",
+                Math.Min(item.W, item.H) > ShapeShortSideFloor + 0.5,
+                shape => AdjustAspect(shape, -ShapeAspectStep));
+        }
+
+        // Undo snapshots share element references, so every reshape replaces the
+        // whole DrawingObject instead of editing the stored instance in place.
+        private void ReshapeObject(DrawingObject source, Func<DrawingObject, bool> reshape)
+        {
+            if (source.Kind != ObjectKind.Rectangle && source.Kind != ObjectKind.Ellipse &&
+                !IsSegmentShape(source.Kind))
+                return;
+            CancelGesture();
+            CloseEditor(true);
+            int index = objects.IndexOf(source);
+            if (index < 0)
+                return;
+            var edited = source.Copy();
+            if (!reshape(edited))
+                return;
+            KeepOnSheet(edited);
+            Remember();
+            objects[index] = edited;
+            TrackNotebookEdit(edited);
+            selected = index;
+            RenderAll();
+            Select(index);
+            NotifyChanged();
+        }
+
+        // Grow the short side to the long one around the centre, so a squashed
+        // ellipse becomes a circle without drifting or shrinking out of sight.
+        private static bool SquareShape(DrawingObject item)
+        {
+            double side = Math.Max(item.W, item.H);
+            if (side <= 0 || Math.Abs(item.W - item.H) <= 0.5)
+                return false;
+            item.X -= (side - item.W) / 2;
+            item.Y -= (side - item.H) / 2;
+            item.W = item.H = side;
+            return true;
+        }
+
+        // Move the aspect ratio toward (or away from) 1:1 while holding the long
+        // side fixed, which keeps the shape inside the space it already occupies.
+        // The short side never drops below ShapeShortSideFloor, so repeated
+        // flattening cannot collapse the shape into an invisible sliver.
+        private static bool AdjustAspect(DrawingObject item, double step)
+        {
+            double longSide = Math.Max(item.W, item.H);
+            double shortSide = Math.Min(item.W, item.H);
+            if (longSide <= 0)
+                return false;
+            double ratio = shortSide / longSide;
+            double floor = Math.Min(1, ShapeShortSideFloor / longSide);
+            double magnitude = Math.Abs(step);
+            double next = step > 0 ? ratio * (1 + magnitude) : ratio / (1 + magnitude);
+            next = Clamp(next, floor, 1);
+            // Never move the ratio the wrong way: a shape smaller than the floor
+            // must refuse to flatten rather than grow rounder.
+            if (Math.Abs(next - ratio) < 0.0001 || step > 0 && next < ratio || step < 0 && next > ratio)
+                return false;
+            double length = longSide * next;
+            if (item.W >= item.H)
+            {
+                item.Y -= (length - item.H) / 2;
+                item.H = length;
+            }
+            else
+            {
+                item.X -= (length - item.W) / 2;
+                item.W = length;
+            }
+            return true;
+        }
+
+        // Keep the start point and the full length, snap only the direction. The
+        // sign of the dominant axis picks the direction, so an up-left line stays
+        // up-left instead of flipping to down-right.
+        private static bool AlignSegment(DrawingObject item, double angle)
+        {
+            double length = Math.Sqrt(item.W * item.W + item.H * item.H);
+            if (length < 1)
+                return false;
+            double ux = Math.Cos(angle), uy = Math.Sin(angle);
+            double along = item.W * ux + item.H * uy;
+            double sign = along < -0.01 ? -1 : 1;
+            double reach = Math.Round(sign * length, 3);
+            double x = Math.Round(reach * ux, 3);
+            double y = Math.Round(reach * uy, 3);
+            if (Math.Abs(x - item.W) < 0.01 && Math.Abs(y - item.H) < 0.01)
+                return false;
+            item.W = x;
+            item.H = y;
+            return true;
         }
     }
 }
