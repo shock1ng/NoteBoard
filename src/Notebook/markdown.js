@@ -38,7 +38,7 @@ md.renderer.rules.image = (tokens, index, ...args) => {
 }
 
 // Only the inline tags emitted by the formatting controls are accepted.
-const spanTag = /^<(?:\/?u|\/?sub|\/?sup|\/span|span style="(?:color:#[0-9a-f]{6}|font-size:\d{1,2}px|font-family:[\w\u4e00-\u9fff ]{1,40})")>/i
+export const spanTag = /^<(?:\/?u|\/?sub|\/?sup|\/span|span style="(?:color:#[0-9a-f]{6}|font-size:\d{1,2}px|font-family:[\w\u4e00-\u9fff ]{1,40})")>/i
 md.inline.ruler.before('emphasis', 'bookSpan', (state, silent) => {
   if (state.src[state.pos] !== '<') return false
   const tag = spanTag.exec(state.src.slice(state.pos))
@@ -64,7 +64,8 @@ md.core.ruler.after('inline', 'bookBlocks', state => {
 export function headings(source) {
   const tokens = md.parse(source, {})
   return tokens.flatMap((t, index) => t.type === 'heading_open'
-    ? [{ level: Number(t.tag[1]), line: t.map[0] + 1, title: tokens[index + 1].content }] : [])
+    ? [{ level: Number(t.tag[1]), line: t.map[0] + 1, title:tokens[index + 1].children
+        .filter(child => child.type !== 'html_inline').map(child => child.content).join('') }] : [])
 }
 export function render(source) {
   const env = {}

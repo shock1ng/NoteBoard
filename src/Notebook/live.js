@@ -1,8 +1,8 @@
-import { StateField, StateEffect } from '@codemirror/state'
+import { StateField, StateEffect, EditorState, EditorSelection, findClusterBreak } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
 import { undo, redo, isolateHistory } from '@codemirror/commands'
-import { render, diagrams } from './markdown.js'
+import { render, diagrams, spanTag } from './markdown.js'
 import { cellText, fillCell, imageSource, imageWidth } from './table-images.js'
 
 export const refresh = StateEffect.define()
@@ -55,7 +55,9 @@ class Fragment extends WidgetType {
       if (event.target.closest('a')) return
       event.preventDefault()
       const start = view.posAtDOM(el)
-      view.dispatch({ selection: { anchor: Math.min(start + 1, view.state.doc.length) }, scrollIntoView: true })
+      const rect = el.getBoundingClientRect()
+      const anchor = event.clientX < rect.left + rect.width / 2 ? start : start + this.raw.length
+      view.dispatch({ selection: { anchor }, scrollIntoView: true })
       view.focus()
     })
     return el
@@ -859,24 +861,30 @@ class LiveCode extends WidgetType {
   }
 }
 
+const plain = { visible:Decoration.none, hidden:Decoration.none, atomic:Decoration.none, pairs:[] }
 function decorations(state) {
-  if (state.field(editMode) !== 'live') return Decoration.none
+  if (state.field(editMode) !== 'live') return plain
   const row = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--row')) || 40
   const { doc } = state
-  const selection = state.selection.main
-  const active = doc.lineAt(selection.head).number
-  const ranges = []
+  const ranges = [], hidden = [], objects = [], pairs = [], stack = []
   const add = (from, to, style) => {
     if (from < to) ranges.push(Decoration.mark(style).range(from, to))
   }
-  const replace = (from, to, widget, block = false) =>
-    ranges.push(Decoration.replace({ widget, block }).range(from, to))
-  const mark = (from, to) => add(from, to, { class: 'marker' })
+  const replace = (from, to, widget, block = false) => {
+    const range = Decoration.replace({ widget, block }).range(from, to)
+    ranges.push(range)
+    if (widget instanceof Fragment) objects.push(range)
+  }
+  const hide = (from, to, kind) => {
+    if (from >= to) return
+    const range = Decoration.replace({ kind }).range(from, to)
+    hidden.push(range)
+    ranges.push(range)
+  }
   const inline = { StrongEmphasis: 'strong', Emphasis: 'em', Strikethrough: 's', InlineCode: 'code' }
   const protectedLines = new Set()
-  syntaxTree(state).iterate({ enter({ name, from, to }) {
+  syntaxTree(state).iterate({ enter({ name, from, to, node }) {
     const line = doc.lineAt(from)
-    const editing = active >= line.number && active <= doc.lineAt(to).number
     if (name === 'Table') {
       for (let n = line.number; n <= doc.lineAt(to).number; ++n) protectedLines.add(n)
       replace(from, to, new LiveTable(doc.sliceString(from, to), from, row), true)
@@ -889,8 +897,7 @@ function decorations(state) {
     }
     if (name === 'HorizontalRule') {
       for (let n = line.number; n <= doc.lineAt(to).number; ++n) protectedLines.add(n)
-      if (!editing && selection.empty) replace(from, to, new Fragment(doc.sliceString(from, to), true, row), true)
-      else add(from, to, { class: 'inline-code' })
+      replace(from, to, new Fragment(doc.sliceString(from, to), true, row), true)
       return false
     }
     if (name === 'TaskMarker') {
@@ -901,41 +908,73 @@ function decorations(state) {
       const size = Math.max(1, 1.5 - (Number(name.slice(-1)) - 1) * .16)
       add(from, to, { class: 'heading-line', attributes: { style: `font-size:min(${size}em,31px)` } })
     }
-    if (name === 'QuoteMark') ranges.push(Decoration.line({ class: 'quoted' }).range(line.from))
+    if (name === 'QuoteMark') {
+      ranges.push(Decoration.line({ class: 'quoted' }).range(line.from))
+      hide(from, to + (doc.sliceString(to,to+1) === ' ' ? 1 : 0), 'prefix')
+    }
+    if (name === 'HTMLTag') {
+      const raw = doc.sliceString(from, to)
+      if (spanTag.exec(raw)?.[0] !== raw) return
+      const tag = raw.match(/^<\/?(\w+)/)[1].toLowerCase()
+      if (raw[1] !== '/') {
+        stack.push({from, to, tag, style:raw.split('"')[1]})
+        hide(from, to, 'open')
+      } else {
+        hide(from, to, 'close')
+        const open = stack.at(-1)
+        if (open?.tag === tag) {
+          stack.pop()
+          pairs.push({open, close:{from, to}})
+          add(open.to, from, open.style ? {attributes:{style:open.style}} : {tagName:tag})
+        }
+      }
+      return false
+    }
     if (inline[name]) add(from, to, { tagName: inline[name] })
     if (name === 'InlineCode') protectedLines.add(line.number)
     if (name === 'Link' || name === 'Image') {
-      if (!editing && selection.empty) replace(from, to, new Fragment(doc.sliceString(from, to)))
-      else add(from, to, { class: 'doc-link' })
+      replace(from, to, new Fragment(doc.sliceString(from, to)))
       return false
     }
-    if (/^(HeaderMark|EmphasisMark|StrikethroughMark|CodeMark)$/.test(name)) {
-      if (editing || !selection.empty) mark(from, to)
-      else replace(from, to, undefined)
+    if (name === 'HeaderMark') {
+      const prefix = node.parent.from === from
+      const spaces = prefix ? line.text.slice(to-line.from).match(/^[ \t]*/)[0].length : 0
+      hide(from, to + spaces, prefix ? 'prefix' : 'close')
+    }
+    if (/^(EmphasisMark|StrikethroughMark|CodeMark)$/.test(name)) {
+      const parent = node.parent
+      if (parent.from === from) {
+        pairs.push({open:{from,to}, close:{from:parent.to-(to-from),to:parent.to}})
+      }
+      hide(from, to, parent.from === from ? 'open' : 'close')
     }
   } })
-  if (selection.empty) {
-    for (let line = 1; line <= doc.lines; line++) {
-      if (protectedLines.has(line)) continue
-      const { from, text } = doc.line(line)
-      if (text.trim() === '$$') {
-        let end = line + 1
-        while (end <= doc.lines && !protectedLines.has(end) && doc.line(end).text.trim() !== '$$') end++
-        if (end <= doc.lines && !protectedLines.has(end)) {
-          const to = doc.line(end).to
-          if (active < line || active > end) replace(from, to, new Fragment(doc.sliceString(from, to), true, row), true)
-          line = end
-          continue
-        }
-      }
-      if (line === active) continue
-      for (const match of text.matchAll(/\$\$.+?\$\$|(?<!\\)\$[^$\n]+?\$|==[^=]+?==|<(u|span|sup|sub)\b[^>]*>.*?<\/\1>/gi)) {
-        const pos = from + match.index
-        replace(pos, pos + match[0].length, new Fragment(match[0]))
+  for (let line = 1; line <= doc.lines; line++) {
+    if (protectedLines.has(line)) continue
+    const { from, text } = doc.line(line)
+    if (text.trim() === '$$') {
+      let end = line + 1
+      while (end <= doc.lines && !protectedLines.has(end) && doc.line(end).text.trim() !== '$$') end++
+      if (end <= doc.lines && !protectedLines.has(end)) {
+        const to = doc.line(end).to
+        replace(from, to, new Fragment(doc.sliceString(from, to), true, row), true)
+        line = end
+        continue
       }
     }
+    for (const match of text.matchAll(/\$\$.+?\$\$|(?<!\\)\$[^$\n]+?\$|==[^=]+?==/g)) {
+      const pos = from + match.index, end = pos + match[0].length
+      if (match[0].startsWith('==')) {
+        hide(pos, pos+2, 'open'); hide(end-2, end, 'close')
+        pairs.push({open:{from:pos,to:pos+2},close:{from:end-2,to:end}})
+        add(pos+2, end-2, {tagName:'mark'})
+      } else replace(pos, end, new Fragment(match[0]))
+    }
   }
-  return Decoration.set(ranges, true)
+  pairs.sort((a,b) => b.open.from - a.open.from)
+  const markers = Decoration.set(hidden, true)
+  return { visible:Decoration.set(ranges, true), hidden:markers, pairs,
+    atomic:objects.length ? Decoration.set(hidden.concat(objects), true) : markers }
 }
 
 export const live = StateField.define({
@@ -943,12 +982,149 @@ export const live = StateField.define({
   update(value, tr) {
     if (tr.docChanged || syntaxTree(tr.startState) !== syntaxTree(tr.state) ||
       tr.effects.some(e => e.is(refresh))) return decorations(tr.state)
-    if (tr.selection) {
-      const before = tr.startState.selection.main, after = tr.selection.main
-      if (before.empty !== after.empty || tr.newDoc.lineAt(before.head).number !== tr.newDoc.lineAt(after.head).number)
-        return decorations(tr.state)
-    }
     return value
   },
-  provide: field => EditorView.decorations.from(field)
+  provide: field => [
+    EditorView.decorations.from(field, value => value.visible),
+    EditorView.atomicRanges.of(view => view.state.field(field).atomic),
+    EditorView.clipboardOutputFilter.of((text, state) => {
+      const sel = state.selection.main
+      const {from,to} = sel.empty ? state.doc.lineAt(sel.head) : sel
+      return text === state.sliceDoc(from,to) ? visibleText(state,from,to) : text
+    }),
+    EditorState.transactionFilter.of(tr => {
+      if (tr.startState.field(field) === plain) return tr
+      if (tr.docChanged) return balanceReplacement(tr)
+      if (!tr.selection) return tr
+      const sel = tr.selection.main
+      if (tr.selection.ranges.length !== 1 || sel.from === 0 && sel.to === tr.startState.doc.length && !sel.empty) return tr
+      const {from, to} = editableBounds(tr.startState, sel.from, sel.to)
+      if (from === sel.from && to === sel.to) return tr
+      const selection = sel.anchor <= sel.head ? EditorSelection.single(from,to) : EditorSelection.single(to,from)
+      return [tr, { selection, sequential:true }]
+    })
+  ]
 })
+
+// Copy exactly the selected words even when several styles meet inside them.
+export function visibleText(state, from, to) {
+  const {hidden} = state.field(live)
+  let text = '', pos = from
+  for (let it = hidden.iter(from); it.value && it.from < to; it.next()) {
+    if (it.from > pos) text += state.sliceDoc(pos, it.from)
+    pos = Math.max(pos, it.to)
+  }
+  return text + (pos < to ? state.sliceDoc(pos,to) : '')
+}
+
+// Replacing a selection across differently styled runs can remove just one
+// side of a pair. Restore the boundary in the same edit (and undo step).
+function balanceReplacement(tr) {
+  const state = tr.startState, sel = state.selection.main
+  if (sel.empty || tr.isUserEvent('input.type.split') ||
+      !(tr.isUserEvent('input') || tr.isUserEvent('delete'))) return tr
+  const fixes = []
+  tr.changes.iterChangedRanges((from,to,start,end) => {
+    if (from !== sel.from || to !== sel.to) return
+    let close = '', open = ''
+    for (const p of state.field(live).pairs) {
+      if (p.open.to <= from && from <= p.close.from && p.close.to <= to)
+        close += state.sliceDoc(p.close.from, p.close.to)
+      if (from <= p.open.from && p.open.to <= to && to <= p.close.from)
+        open = state.sliceDoc(p.open.from, p.open.to) + open
+    }
+    if (close || open) fixes.push({from:end, insert:close + open})
+  })
+  return fixes.length ? [tr,{changes:fixes, sequential:true}] : tr
+}
+
+// Home/End, mouse selection and toolbar commands work in visible text. Leave
+// the formatting around that text intact when the user replaces it.
+export function editableBounds(state, from, to) {
+  const {hidden} = state.field(live)
+  if (!hidden.size) return {from, to}
+  const collapsed = from === to
+  const first = state.doc.lineAt(from), last = state.doc.lineAt(to)
+  const marks = []
+  hidden.between(first.from, last.to, (start,end,value) => {
+    marks.push({start,end,kind:value.spec.kind})
+  })
+  marks.sort((a,b) => a.start - b.start)
+  for (const m of marks) {
+    if (m.start <= from && from < m.end && m.kind !== 'close') from = m.end
+  }
+  if (collapsed && from !== to) return {from, to:from}
+  for (const m of marks.reverse()) {
+    if (m.start < to && to <= m.end && m.kind === 'close') to = m.start
+  }
+  return collapsed ? {from:to,to} : {from,to:Math.max(from,to)}
+}
+
+// When splitting styled text, close the first line's formatting before Enter
+// and reopen it only if there is text left on the second line.
+function splitStyled(view) {
+  const {state} = view
+  const {pairs} = state.field(live)
+  let {from,to} = state.selection.main
+  const at = pos => pairs.filter(p => p.open.to <= pos && p.close.from >= pos)
+  const left = at(from), right = at(to)
+  if (!left.length && !right.length) return false
+  let close = '', open = ''
+  for (const p of left) {
+    if (from === p.open.to) from = p.open.from
+    else close += state.sliceDoc(p.close.from, p.close.to)
+  }
+  for (const p of right) {
+    if (to === p.close.from) to = p.close.to
+    else open = state.sliceDoc(p.open.from, p.open.to) + open
+  }
+  const insert = close + '\n' + open
+  view.dispatch({changes:{from,to,insert},selection:{anchor:from + insert.length},userEvent:'input.type.split',scrollIntoView:true})
+  return true
+}
+
+// Skip a whole run of adjacent hidden tags, not just the nearest tag. Deleting
+// one half of a pair would leave the other half in the saved Markdown.
+function moveAcrossMarkup(view, forward, remove, extend = false) {
+  const {state} = view, {doc} = state
+  const sel = state.selection.main, {hidden} = state.field(live)
+  if ((!sel.empty && !extend) || !hidden.size) return false
+  let pos = sel.head
+  const line = doc.lineAt(pos)
+  for (;;) {
+    let next = pos
+    hidden.between(pos,pos,(a,b) => {
+      if (forward ? a === pos : b === pos) next = forward ? b : a
+    })
+    if (next === pos) break
+    pos = next
+  }
+  if (pos === sel.head) return false
+  const edge = pos === (forward ? line.to : line.from)
+  if (remove && edge && !forward) {
+    const prefix = /^#{1,6}(?:[ \t]+|$)/.exec(line.text)
+    if (prefix) {
+      view.dispatch({changes:{from:line.from,to:line.from+prefix[0].length},userEvent:'delete.backward'})
+      return true
+    }
+  }
+  let target
+  if (edge) {
+    if (forward ? pos === doc.length : pos === 0) return true
+    target = pos + (forward ? 1 : -1)
+    if (remove && forward) target += /^#{1,6}(?:[ \t]+|$)/.exec(doc.lineAt(target).text)?.[0].length ?? 0
+  } else target = line.from + findClusterBreak(line.text, pos-line.from, forward)
+  if (remove) {
+    view.dispatch({changes:{from:Math.min(pos,target),to:Math.max(pos,target)},
+      userEvent:forward ? 'delete.forward' : 'delete.backward',scrollIntoView:true})
+  } else view.dispatch({selection:{anchor:extend ? sel.anchor : target, head:target},scrollIntoView:true})
+  return true
+}
+
+export const liveKeys = [
+  {key:'Enter', run:splitStyled},
+  {key:'Shift-ArrowLeft', run:view => moveAcrossMarkup(view, false, false, true)},
+  {key:'Shift-ArrowRight', run:view => moveAcrossMarkup(view, true, false, true)},
+  ...['ArrowLeft','ArrowRight','Backspace','Delete'].map((key,i) =>
+    ({key, run:view => moveAcrossMarkup(view, i % 2 === 1, i >= 2)}))
+]

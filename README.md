@@ -4,13 +4,13 @@
 
 NoteBoard 就是其中一个。我把 OneNote 的笔记本、微软白板的自由画布和 PDF 笔记工具的手写批注做了个简易复刻，放进了同一个 Windows 原生 UWP 应用里。看讲义时可以直接在 PDF 上圈重点，做题时切到画板打草稿，最后再把思路整理到横线笔记本里。
 
-当前源码版本是 **0.3.4**，对应 Windows 程序包版本 **1.4.58.0**。GitHub 上已发布的独立安装版仍是 **0.2.0**；0.3.4 请从本地 Release 构建，见[从源码构建与打包](#从源码构建与打包)。
+当前源码版本是 **0.3.5**，对应 Windows 程序包版本 **1.4.59.0**。GitHub 上已发布的独立安装版仍是 **0.2.0**；0.3.5 请从本地 Release 构建，见[从源码构建与打包](#从源码构建与打包)。
 
 ## 下载已发布的 0.2.0
 
 **[下载 NoteBoard 0.2.0 · Setup.exe（x64）](https://github.com/shock1ng/NoteBoard/releases/download/v0.2.0/NoteBoard-0.2.0-x64-Setup.exe)** · [备用 ZIP](https://github.com/shock1ng/NoteBoard/releases/download/v0.2.0/NoteBoard-0.2.0-x64.zip) · [0.2.0 发布页](https://github.com/shock1ng/NoteBoard/releases/tag/v0.2.0) · [所有版本](https://github.com/shock1ng/NoteBoard/releases)
 
-适用系统：Windows 11 或 Windows 10 版本 2004 及以上，x64 处理器。安装旧版时请核对[0.2.0 发布页](https://github.com/shock1ng/NoteBoard/releases/tag/v0.2.0)上的校验值，不要套用 0.3.4 的文件名或哈希。
+适用系统：Windows 11 或 Windows 10 版本 2004 及以上，x64 处理器。安装旧版时请核对[0.2.0 发布页](https://github.com/shock1ng/NoteBoard/releases/tag/v0.2.0)上的校验值，不要套用 0.3.5 的文件名或哈希。
 
 自签名发布者是 **Johnnyboard PDF**。信任后，本机所有账户也会信任此证书签名的其他软件。请核对以下两行 SHA-256，不一致或不确定时点 **取消**。
 
@@ -19,7 +19,7 @@ NoteBoard 就是其中一个。我把 OneNote 的笔记本、微软白板的自�
 
 安装前请保存并关闭旧版，备份重要资料。已有旧版时选择 **更新**，不用卸载。首次信任证书需要管理员授权；应用本身只安装到当前账户。开发版不会被安装器覆盖。
 
-## 0.3.4 的横线笔记本
+## 0.3.5 的横线笔记本
 
 首次安装默认使用浅色主题。升级会沿用你在设置里选过的主题。
 
@@ -39,6 +39,8 @@ NoteBoard 就是其中一个。我把 OneNote 的笔记本、微软白板的自�
 - 有序/无序列表、任务清单、引用、链接、表格、行内代码、代码块。
 - KaTeX 行内/独立公式、Mermaid 图表、脚注、`[TOC]` 目录、上下标、分隔线。
 - 文档大纲、查找/替换、转到行、自动换行、自定义排版 CSS、缩放。
+
+在**即时排版**里可以直接编辑标题，选中文字、改字号或颜色时仍显示排版效果。光标停在标题中时，改字号只作用于该标题。需要查看或修改 Markdown 标记时，切换到**源码**。
 
 表格单元格使用不透明背景，避免和横线交错影响阅读。公式、代码和图表在浅色/深色主题下都会随主题调整。
 
@@ -144,17 +146,17 @@ NoteBoard 就是其中一个。我把 OneNote 的笔记本、微软白板的自�
 MSBuild.exe .\JohnnyboardPdf.csproj /restore /m /p:Configuration=Release /p:Platform=x64 /p:GenerateAppxPackageOnBuild=true /p:AppxBundle=Never
 ```
 
-输出位于 `AppPackages\JohnnyboardPdf_1.4.58.0_x64_Test`。源码工程默认不签名；独立分发需要与清单发布者匹配、且在本机 `CurrentUser\My` 中带有私钥的代码签名证书。仓库不包含私钥。
+输出位于 `AppPackages\JohnnyboardPdf_1.4.59.0_x64_Test`。源码工程默认不签名；独立分发需要与清单发布者匹配、且在本机 `CurrentUser\My` 中带有私钥的代码签名证书。仓库不包含私钥。
 
-本机已有对应证书时，可生成 0.3.4 手动安装 ZIP 和中文安装器：
+本机已有对应证书时，可生成 0.3.5 手动安装 ZIP 和中文安装器：
 
 ```powershell
-.\installer\Package.ps1 -OutputDirectory .\AppPackages\NoteBoard-0.3.4-release
+.\installer\Package.ps1 -OutputDirectory .\AppPackages\NoteBoard-0.3.5-release
 # 将 packaging.json 中的 ZipHash 填入 installer\Payload.cs 的 ArchiveHash 后再构建安装器。
-.\installer\Build.ps1 -Archive .\AppPackages\NoteBoard-0.3.4-release\NoteBoard-0.3.4-x64.zip
+.\installer\Build.ps1 -Archive .\AppPackages\NoteBoard-0.3.5-release\NoteBoard-0.3.5-x64.zip
 ```
 
-`Package.ps1` 会核对包版本和五项运行库依赖，签名 MSIX，复制公开证书、第三方许可和安装说明，再打出 ZIP。`Build.ps1` 把 ZIP 嵌入安装器，运行只读测试和 `--verify`。本次构建的产物在 `AppPackages\NoteBoard-0.3.4-release`，校验值见该目录的 `SHA256SUMS.txt`。详见 [installer/README.md](installer/README.md) 和 [0.3.4 安装说明](docs/安装说明.md)。
+`Package.ps1` 会核对包版本和五项运行库依赖，签名 MSIX，复制公开证书、第三方许可和安装说明，再打出 ZIP。`Build.ps1` 把 ZIP 嵌入安装器，运行只读测试和 `--verify`。本次构建的产物在 `AppPackages\NoteBoard-0.3.5-release`，校验值见该目录的 `SHA256SUMS.txt`。详见 [installer/README.md](installer/README.md) 和 [0.3.5 安装说明](docs/安装说明.md)。
 
 ### 源码目录
 

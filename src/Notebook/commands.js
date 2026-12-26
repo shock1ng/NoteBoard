@@ -1,10 +1,65 @@
 import { undo, redo } from '@codemirror/commands'
 import { openSearchPanel, findNext, findPrevious, setSearchQuery, SearchQuery, gotoLine } from '@codemirror/search'
+import { live, editableBounds, editMode } from './live.js'
+
+const styles = { font:'font-family', size:'font-size', color:'color' }
+const headingPrefix = /^#{1,6}(?:[ \t]+|$)/
+export const onHeading = state => state.field(editMode) === 'live' &&
+  headingPrefix.test(state.doc.lineAt(state.selection.main.head).text)
+
+function styleSelection(view, property, value) {
+  const {state} = view, {doc} = state
+  const sel = state.selection.main
+  const {hidden, pairs} = state.field(live)
+  const start = doc.lineAt(sel.from), end = doc.lineAt(sel.to)
+  const wholeHeading = sel.empty && onHeading(state)
+  const open = `<span style="${property}:${value}">`
+  const edits = []
+  let anchor, head, delta = 0
+  for (let n = start.number; n <= end.number; n++) {
+    const line = doc.line(n)
+    const left = wholeHeading ? line.from : Math.max(line.from, sel.from)
+    const right = wholeHeading ? line.to : Math.min(line.to, sel.to)
+    const {from, to} = editableBounds(state, left, right)
+    if (from === to && (!sel.empty || wholeHeading)) continue
+    // Split at formatting boundaries so overlapping selections never put a
+    // closing span in the wrong paragraph or on the wrong side of another tag.
+    const tokens = []
+    hidden.between(from, to, (a,b) => { if (a < to && b > from) tokens.push({a,b}) })
+    tokens.sort((a,b) => a.a - b.a)
+    let pos = from
+    for (const {a,b} of [...tokens, {a:to,b:to}]) {
+      if (pos < a || from === to) {
+        const current = pairs.find(({open:old, close}) => old.style?.startsWith(property + ':') &&
+          old.to <= pos && close.from >= a &&
+          editableBounds(state, old.to, close.from).from === pos &&
+          editableBounds(state, old.to, close.from).to === a)
+        if (current) {
+          const old = current.open
+          edits.push({from:old.from, to:old.to, insert:open})
+          delta += open.length - (old.to - old.from)
+          anchor ??= pos + delta
+          head = a + delta
+        } else {
+          const text = state.sliceDoc(pos,a)
+          edits.push({from:pos, to:a, insert:open + text + '</span>'})
+          anchor ??= pos + delta + open.length
+          head = a + delta + open.length
+          delta += open.length + 7
+        }
+      }
+      pos = b
+    }
+  }
+  if (!edits.length) return
+  view.dispatch({changes:edits, selection:{anchor,head}, scrollIntoView:true})
+  view.focus()
+}
 
 export function run(view, action, value) {
   const { state } = view
   const sel = state.selection.main
-  const { from, to } = sel
+  const { from, to } = editableBounds(state, sel.from, sel.to)
   const text = state.sliceDoc(from, to)
   const start = state.doc.lineAt(from)
   const end = state.doc.lineAt(to)
@@ -20,17 +75,31 @@ export function run(view, action, value) {
   }
   const markers = { bold:'**', italic:'*', strike:'~~', code:'`', mark:'==', math:'$' }
   if (action in markers) return surround(markers[action], undefined, action === 'math' ? 'x^2' : '')
-  const styles = { font:'font-family', size:'font-size', color:'color' }
+  if (action in styles && state.field(editMode) === 'live')
+    return styleSelection(view, styles[action], value + (action === 'size' ? 'px' : ''))
   if (action in styles)
     return surround(`<span style="${styles[action]}:${value}${action === 'size' ? 'px' : ''}">`, '</span>')
-  const prefixes = { number:'1. ', task:'- [ ] ', bullet:'- ', quote:'> ', heading:value ? value+' ' : '' }
+  if (action === 'heading') {
+    const prefix = value ? value+' ' : ''
+    const edits = []
+    for (let n = start.number; n <= end.number; n++) {
+      const line = state.doc.line(n)
+      const old = headingPrefix.exec(line.text)?.[0] ?? ''
+      if (old !== prefix) edits.push({from:line.from, to:line.from+old.length, insert:prefix})
+    }
+    const changes = state.changes(edits)
+    const pos = changes.mapPos(to, 1)
+    view.dispatch({changes, selection:{anchor:pos}, scrollIntoView:true})
+    view.focus()
+    return
+  }
+  const prefixes = { number:'1. ', task:'- [ ] ', bullet:'- ', quote:'> ' }
   if (action in prefixes) {
     const lines = state.sliceDoc(start.from, end.to).split('\n')
     const prefix = prefixes[action]
     const clear = lines.every(l => action === 'number' ? /^\d+\. /.test(l) :
       action === 'task' ? /^- \[[ xX]\] /.test(l) : l.startsWith(prefix))
     const result = lines.map((l,i) => {
-      if (action === 'heading') return prefix + l.replace(/^#{1,6}\s+/, '')
       if (clear) return action === 'number' ? l.replace(/^\d+\. /,'') : l.slice(prefix.length)
       return (action === 'number' ? `${i+1}. ` : prefix) + l.replace(/^(?:(?:[-*+]|\d+\.) (?:\[[ xX]\] )?|> )/, '')
     }).join('\n')

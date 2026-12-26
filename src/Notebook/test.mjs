@@ -572,10 +572,100 @@ try {
   assert.deepEqual(errors,[])
   console.log('PASS: table row/column menu, left-click closes, no pre-highlight')
 
-  // Toolbar formula menu: the four code/math commands live in the ∑ submenu.
-  // Widen so fitBar keeps the ∑ button on the toolbar instead of overflowing it.
+  // Keep formatting controls on the toolbar instead of overflowing them.
   await page.setViewportSize({ width: 1280, height: 690 })
   await page.waitForTimeout(120)
+  // 0.3.4 nested styles leaked a closing </span> when the cursor left a heading.
+  const legacy = '## <span style="font-size:28px"><span style="color:#ab1234">测试文本</span></span>\n正文'
+  const firstLine = page.locator('.cm-line').first()
+  const startHeading = async source => {
+    await init(source, nativeMenu)
+    await page.locator('.cm-content').focus()
+    await key('Control+Home')
+  }
+  const checkHeading = async (line, size) => {
+    assert.equal(await line.innerText(), '测试文本')
+    const style = await line.evaluate(el => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) if (walker.currentNode.data.includes('测试文本')) {
+        const {fontSize, color} = getComputedStyle(walker.currentNode.parentElement)
+        return [fontSize, color]
+      }
+    })
+    assert.deepEqual(style, [size, 'rgb(171, 18, 52)'])
+  }
+  await startHeading(legacy)
+  await checkHeading(firstLine, '28px')
+  await key('Shift+End')
+  assert.equal(await page.evaluate(() => getSelection().toString()), '测试文本')
+  await key('Control+End')
+  await checkHeading(firstLine, '28px')
+  await key('Shift+Home')
+  await checkHeading(firstLine, '28px')
+  await page.selectOption('#mode','preview')
+  await checkHeading(page.locator('#preview h2'), '28px')
+  await page.selectOption('#mode','source')
+  assert.equal(await firstLine.innerText(), legacy.split('\n')[0])
+  assert.equal(await text(), legacy, 'switching modes preserves the original Markdown')
+  await page.locator('.cm-content').focus()
+  await key('Control+Home')
+  await key('Control+ArrowRight')
+  await page.selectOption('#mode','live')
+  await page.locator('.cm-content').focus()
+  await input('旧')
+  assert.equal(await text(), legacy.replace('测试文本','旧测试文本'), 'switching back puts the caret in visible text')
+
+  const mixed = '## <span style="font-size:28px">第一</span>标题\n正文'
+  await startHeading(mixed)
+  await key('ArrowRight')
+  await key('ArrowRight')
+  await key('Shift+ArrowRight')
+  assert.equal(await page.evaluate(() => getSelection().toString()), '标')
+  await key('Home')
+  await key('Shift+End')
+  assert.equal((await requestMenu(103,192)).selection, '第一标题')
+  await send({type:'command',action:'cut',value:'第一标题'})
+  await send({type:'command',action:'paste',value:'新标题'})
+  assert.equal(await text(), '## <span style="font-size:28px">新标题</span>\n正文')
+  await key('Control+z')
+  await key('Control+z')
+  assert.equal(await text(),mixed)
+
+  await startHeading('测试文本\n正文')
+  await key('Shift+End')
+  await page.selectOption('#size','24')
+  await page.selectOption('#size','28')
+  await page.locator('#color').evaluate(el => {
+    el.value = '#ab1234'
+    el.dispatchEvent(new Event('change', {bubbles:true}))
+  })
+  await page.selectOption('#heading','##')
+  await checkHeading(firstLine, '28px')
+  assert.doesNotMatch(await text(), /font-size:24px/)
+  await page.selectOption('#size','32')
+  await checkHeading(firstLine, '32px')
+  await requestMenu(100, 192)
+  await send({type:'command', action:'heading', value:'###'})
+  const styled = await text()
+  assert.match(styled, /^### <span/)
+  await key('End')
+  await key('Shift+Home')
+  await input('新标题')
+  assert.equal(await text(), styled.replace('测试文本','新标题'), 'replacement keeps both sides of each style')
+  await key('Enter')
+  await input('新段落')
+  assert.equal(await text(), styled.replace('测试文本','新标题').replace('\n正文','\n新段落\n正文'))
+
+  await startHeading('第一行\n第二行\n正文')
+  await key('Shift+ArrowDown')
+  await key('Shift+End')
+  await page.selectOption('#size','28')
+  await page.selectOption('#heading','##')
+  assert.equal(await text(), '## <span style="font-size:28px">第一行</span>\n## <span style="font-size:28px">第二行</span>\n正文')
+  assert.deepEqual(errors,[])
+  console.log('PASS: styled headings, live selection, preview, source, replacement, Enter and multiline formatting')
+
+  // Toolbar formula menu: the four code/math commands live in the ∑ submenu.
   await init('公式')
   await page.locator('[data-panel=mathmenu]').click()
   await page.waitForTimeout(60)

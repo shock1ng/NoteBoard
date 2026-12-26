@@ -5,8 +5,8 @@ import { defaultKeymap, history, historyKeymap, undoDepth, redoDepth, indentWith
 import { search, searchKeymap } from '@codemirror/search'
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
-import { refresh, editMode, live, tableContext } from './live.js'
-import { run } from './commands.js'
+import { refresh, editMode, live, liveKeys, visibleText, tableContext } from './live.js'
+import { run, onHeading } from './commands.js'
 import { headings, fromHTML, render, diagrams } from './markdown.js'
 import { addImage, clipboardImage, imageChanges, loadImages } from './table-images.js'
 
@@ -53,15 +53,15 @@ function changed(edited = false) {
 function stats(recount) {
   const { doc, selection } = view.state
   if (recount) {
-    const text = source().replace(/!\[图片\]\(nbimg:[a-f0-9]{32} "width=\d+"\)/g, '')
+    const text = visibleText(view.state,0,blank ?? doc.length).replace(/!\[图片\]\(nbimg:[a-f0-9]{32} "width=\d+"\)/g, '')
     const word = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])[\p{L}\p{N}])+/gu
     let count = 0
     while (word.test(text)) count++
     wordCount = `${count} 字  ·  ${text.length} 字符`
   }
   const pos = selection.main.head, line = doc.lineAt(pos)
-  const text = `${wordCount}  ·  ${line.number} 行 ${pos-line.from+1} 列` +
-    (selection.main.empty ? '' : `  ·  选中 ${selection.main.to-selection.main.from}`)
+  const text = `${wordCount}  ·  ${line.number} 行 ${visibleText(view.state,line.from,pos).length+1} 列` +
+    (selection.main.empty ? '' : `  ·  选中 ${visibleText(view.state,selection.main.from,selection.main.to).length}`)
   send('stats', { text })
 }
 function createView(text) {
@@ -94,7 +94,7 @@ function createView(text) {
         'close':'关闭', 'current match':'当前匹配', 'replaced $ matches':'已替换 $ 处' }),
       EditorView.contentAttributes.of({ 'aria-label': '横线正文', spellcheck: 'false' }),
       history(), markdown({ extensions:[GFM], addKeymap:false }), editMode, live, search({ top:true }),
-      wrapping.of(wrapMode()), keymap.of([...commands,
+      wrapping.of(wrapMode()), keymap.of([...commands, ...liveKeys,
         ...markdownKeymap.map(binding => ({ ...binding, run: v => !settings.plain && binding.run(v) })),
         ...historyKeymap, ...searchKeymap, ...defaultKeymap, indentWithTab]),
       EditorView.updateListener.of(update => {
@@ -113,6 +113,8 @@ function createView(text) {
       })
     ]
   })
+  // Resolve the initial caret after the live formatting ranges are available.
+  if (!settings.plain) view.dispatch({selection:view.state.selection})
   stats(true)
 }
 
@@ -186,6 +188,8 @@ function switchMode(value) {
   mode.value = value
   const read = value === 'preview'
   view.dispatch({ effects:refresh.of(value) })
+  if (value === 'live') view.dispatch({selection:view.state.selection})
+  stats(true)
   preview.hidden = !read
   editor.hidden = read
   if (read) {
@@ -256,7 +260,7 @@ for (const id of ['font','size','heading','color']) {
   $('#'+id).onchange = event => {
     const value = event.target.value
     focusEditor()
-    if ((id === 'font' || id === 'size') && view.state.selection.main.empty) {
+    if ((id === 'font' || id === 'size') && view.state.selection.main.empty && !onHeading(view.state)) {
       settings[id] = id === 'size' ? Number(value) : value
       typography()
       changed()
@@ -313,7 +317,7 @@ function command(action,value) {
     // The host confirms only after writing to the clipboard. The editor
     // selection may have changed while the flyout was open.
     const { from, to } = view.state.selection.main
-    if (from < to && view.state.sliceDoc(from, to) === value)
+    if (from < to && visibleText(view.state, from, to) === value)
       view.dispatch({ ...view.state.replaceSelection(''), userEvent: 'delete.cut' })
     return
   }
@@ -483,7 +487,7 @@ page.addEventListener('contextmenu', e => {
       clearGap()
       placeCaret(e, editor.getBoundingClientRect(), true)
       const { from, to } = view.state.selection.main
-      selection = view.state.sliceDoc(from, to)
+      selection = visibleText(view.state, from, to)
     }
     send('contextMenu', { x:e.clientX, y:e.clientY, selection, tableRow:tableContext.widget ? tableContext.r : -1 })
     return
