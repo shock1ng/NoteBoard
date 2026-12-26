@@ -419,12 +419,17 @@ namespace JohnnyboardPdf
                 var projectFolder = await staging.CreateFolderAsync(WorkspaceProjectLibrary.FolderName);
                 var previews = await staging.CreateFolderAsync(WorkspaceProjectLibrary.PreviewFolderName);
                 var source = await Root.TryGetItemAsync(WorkspaceProjectLibrary.FolderName) as StorageFolder;
+                var images = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var project in projects)
                 {
                     string name = project.Id + ".json";
                     var file = source == null ? null : await source.TryGetItemAsync(name) as StorageFile;
                     if (file != null)
-                        await file.CopyAsync(projectFolder, name, NameCollisionOption.FailIfExists);
+                    {
+                        var copy = await file.CopyAsync(projectFolder, name, NameCollisionOption.FailIfExists);
+                        var record = WorkspaceProjectLibrary.ParseRecord(await FileIO.ReadTextAsync(copy));
+                        images.UnionWith(WorkspaceImages.References(record.Canvas));
+                    }
                     else if (Current == null)
                         await WriteJsonAsync(projectFolder, name, WorkspaceProjectLibrary.SerializeRecord("", ""), true);
                     else
@@ -441,6 +446,11 @@ namespace JohnnyboardPdf
                         // Preview files are optional and can be rendered again.
                     }
                 }
+                // Resolve the exact snapshot that was copied, not a newer live
+                // record. An incomplete sync must not publish a broken library.
+                foreach (string reference in images)
+                    await WorkspaceImages.StoreAsync(staging, await WorkspaceImages.ReadAsync(reference),
+                        reference.EndsWith(".jpg", StringComparison.Ordinal));
                 var inkFolder = await staging.CreateFolderAsync(InkStore.FolderName);
                 var files = await WorkspaceBackup.AnnotationFilesAsync();
                 var sources = await WorkspaceBackup.FindSourcesAsync(files, recent);

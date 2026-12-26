@@ -6,10 +6,8 @@ using Windows.ApplicationModel.DataTransfer;
 using Windows.Data.Json;
 using Windows.Devices.Input;
 using Windows.Foundation;
-using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Pickers;
-using Windows.Storage.Streams;
 using Windows.System;
 using Windows.UI;
 using Windows.UI.Core;
@@ -49,10 +47,7 @@ namespace JohnnyboardPdf
         private const int MaxSamples = 2500;
         private const int MaxTotalSamples = 70000;
         private const int MaxText = 8 * 1024 * 1024;
-        private const int MaxImageCount = 32;
-        private const int MaxImageBytes = 3 * 1024 * 1024;
-        private const int MaxImagesBase64 = 16 * 1024 * 1024;
-        private const int MaxJsonLength = 48 * 1024 * 1024;
+        internal const int MaxJsonLength = 48 * 1024 * 1024;
         private const string BrushesSetting = "CreativeInkPresets";
         private const string ActiveBrushSetting = "CreativeActiveInkPreset";
         private const string TextFontFamilySetting = "CreativeTextFontFamily";
@@ -106,7 +101,6 @@ namespace JohnnyboardPdf
         private readonly DispatcherTimer noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         private readonly DispatcherTimer longPressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
         private readonly SolidColorBrush selectionBrush = new SolidColorBrush(Color.FromArgb(255, 38, 111, 214));
-        private readonly double[] pickSizes = { 1600, 1100, 720 };
         private readonly Dictionary<Tool, BrushOptions> brushOptions = new Dictionary<Tool, BrushOptions>();
         private readonly List<InkToolPreset> brushes;
         private readonly List<ToggleButton> brushTiles = new List<ToggleButton>();
@@ -173,6 +167,8 @@ namespace JohnnyboardPdf
         public CreativeCanvas()
         {
             InitializeComponent();
+            imageRefresh.Tick += RefreshImages;
+            Loaded += (sender, args) => ScheduleImages();
             Viewport.Clip = viewportClip;
             Viewport.ManipulationMode = ManipulationModes.Scale;
             Viewport.ManipulationStarting += Viewport_ManipulationStarting;
@@ -240,6 +236,7 @@ namespace JohnnyboardPdf
                 HideObjectMenu();
                 ToolOptionsFlyout.Hide();
                 generation++;
+                imageRefresh.Stop();
                 CancelGesture();
                 longPressTimer.Stop();
                 CloseEditor(true);
@@ -640,6 +637,7 @@ namespace JohnnyboardPdf
             CloseEditor(false);
             ClearRegionSelection();
             generation++;
+            bookImages.Clear();
             whiteboard = isWhiteboard;
             notebookWidth = SheetWidth;
             notebookHeight = SheetHeight;
@@ -689,8 +687,6 @@ namespace JohnnyboardPdf
                 if (entries != null)
                 {
                     int loadedSamples = 0;
-                    int loadedImages = 0;
-                    int loadedImageCount = 0;
                     foreach (var entry in entries)
                     {
                         if (objects.Count == MaxObjects)
@@ -701,14 +697,9 @@ namespace JohnnyboardPdf
                         if (item == null)
                             continue;
                         int sampleCount = item.Samples?.Count ?? 0;
-                        int imageCount = item.Kind == ObjectKind.Image ? item.Content.Length : 0;
-                        if (loadedSamples + sampleCount > MaxTotalSamples || loadedImages + imageCount > MaxImagesBase64 ||
-                            imageCount > 0 && loadedImageCount == MaxImageCount)
+                        if (loadedSamples + sampleCount > MaxTotalSamples)
                             continue;
                         loadedSamples += sampleCount;
-                        loadedImages += imageCount;
-                        if (imageCount > 0)
-                            loadedImageCount++;
                         objects.Add(item);
                     }
                 }
@@ -775,7 +766,7 @@ namespace JohnnyboardPdf
             }
         }
 
-        internal string Serialize()
+        internal string Serialize(bool forStorage = false)
         {
             var entries = new JsonArray();
             for (int index = 0; index < objects.Count; index++)
@@ -815,7 +806,9 @@ namespace JohnnyboardPdf
                 document.Add("previewY", JsonValue.CreateNumberValue(focus.Y));
             }
             string result = document.Stringify();
-            if (result.Length > MaxJsonLength)
+            // HTML imports can temporarily contain inline images. The storage
+            // path checks the actual record after extracting those images.
+            if (!forStorage && result.Length > MaxJsonLength)
                 throw new InvalidDataException();
             return result;
         }
@@ -992,13 +985,16 @@ namespace JohnnyboardPdf
             {
                 if (item == null)
                     return;
+                if (item.Kind == ObjectKind.Image &&
+                    (item.X >= used.Right || item.Y >= used.Bottom || item.X + item.W <= used.Left || item.Y + item.H <= used.Top))
+                    return;
                 FrameworkElement visual = CreateVisual(item, false);
                 if (visual is Image image)
                 {
                     if (index >= 0 && index < visuals.Count && visuals[index] is Image existing && existing.Source != null)
                         image.Source = existing.Source;
                     else
-                        images.Add(LoadDrawingImageAsync(image, item));
+                        images.Add(LoadDrawingImageAsync(image, item, (int)Clamp(Math.Ceiling(Math.Max(item.W, item.H) * scale * 2), 32, PreviewEdge)));
                 }
                 Canvas.SetLeft(visual, Canvas.GetLeft(visual) - used.Left);
                 Canvas.SetTop(visual, Canvas.GetTop(visual) - used.Top);
@@ -1080,21 +1076,24 @@ namespace JohnnyboardPdf
             var entries = record.GetNamedArray("objects");
             if (entries.Count > MaxObjects || record.GetNamedString("title", "").Length > 160)
                 throw new InvalidDataException();
-            int samples = 0, imageBytes = 0, images = 0;
+            int samples = 0;
             foreach (var entry in entries)
             {
                 var item = ReadObject(entry.GetObject());
-                if (item == null || (samples += item.Samples?.Count ?? 0) > MaxTotalSamples ||
-                    (item.Kind == ObjectKind.Image && (++images > MaxImageCount ||
-                        (imageBytes += item.Content.Length) > MaxImagesBase64)))
+                if (item == null || (samples += item.Samples?.Count ?? 0) > MaxTotalSamples)
                     throw new InvalidDataException();
             }
+            var images = record.GetNamedObject("bodyStyle", null)?.GetNamedObject("tableImages", null);
+            if (images != null)
+                foreach (var pair in images)
+                    if (!Guid.TryParseExact(pair.Key, "N", out _) || !ValidImage(pair.Value.GetString()))
+                        throw new InvalidDataException();
         }
 
         private static DrawingObject ReadObject(JsonObject json)
         {
             if (!Enum.TryParse(Value(json, "type", JsonValueType.String)?.GetString(), out ObjectKind kind) ||
-                !Enum.IsDefined(typeof(ObjectKind), kind))
+                !Enum.IsDefined(typeof(ObjectKind), kind) || kind.ToString() != json.GetNamedString("type"))
                 return null;
             double coordinateLimit = 1000000000;
             int rgb = (int)Clamp(Number(json, "color", 0x17283A), 0, 0xFFFFFF);
@@ -1119,7 +1118,7 @@ namespace JohnnyboardPdf
                 item.Content = Value(json, "content", JsonValueType.String)?.GetString();
                 if (string.IsNullOrEmpty(item.Content) ||
                     kind == ObjectKind.Text && item.Content.Length > MaxText ||
-                    kind == ObjectKind.Image && !IsResizedPng(item.Content))
+                    kind == ObjectKind.Image && !ValidImage(item.Content))
                     return null;
             }
             if (kind == ObjectKind.Text)
@@ -1163,8 +1162,9 @@ namespace JohnnyboardPdf
 
         private static IJsonValue Value(JsonObject json, string key, JsonValueType type)
         {
-            var entry = json.GetNamedValue(key, null);
-            return entry?.ValueType == type ? entry : null;
+            // A newly attached JsonObject implements IJsonValue but cannot be
+            // cast to the concrete JsonValue returned by GetNamedValue.
+            return json.TryGetValue(key, out var entry) && entry?.ValueType == type ? entry : null;
         }
 
         private void Mode_Click(object sender, RoutedEventArgs e)
@@ -1897,6 +1897,7 @@ namespace JohnnyboardPdf
             if (!syncingDocument) SendBookLayout(true);
             SceneTranslation.X = origin.X;
             SceneTranslation.Y = origin.Y;
+            ScheduleImages();
             if (selected >= 0 && previousScale != SceneScale.ScaleX)
                 UpdateSelection(gesture == Gesture.Resize || gesture == Gesture.Move ? active : objects[selected]);
             if (editor != null)
@@ -2641,7 +2642,7 @@ namespace JohnnyboardPdf
                 case ObjectKind.Image:
                     var image = new Image { Stretch = Stretch.Uniform };
                     if (loadStoredImage)
-                        _ = LoadDrawingImageAsync(image, item);
+                        ScheduleImages();
                     visual = image;
                     break;
                 case ObjectKind.Rectangle:
@@ -2979,6 +2980,7 @@ namespace JohnnyboardPdf
 
         private void NotifyChanged()
         {
+            ScheduleImages();
             RefreshActions();
             SendBookLayout(false);
             Changed?.Invoke(this, EventArgs.Empty);
@@ -3540,9 +3542,7 @@ namespace JohnnyboardPdf
                 {
                     var value = await clipboard.GetDataAsync(DrawingClipboardFormat);
                     if (batch != generation) return;
-                    if (intoTable)
-                        PasteTableSelection(value as string);
-                    else PasteDrawingSelection(value as string);
+                    await PasteDrawingSelectionAsync(value as string, batch, intoTable);
                 }
                 else if (clipboard.Contains(StandardDataFormats.Bitmap))
                 {
@@ -3603,165 +3603,12 @@ namespace JohnnyboardPdf
         private void InsertIntoTable(string action, string value)
         {
             if (book != null && tableActive)
+            {
+                if (action == "tableImage" && WorkspaceImages.IsReference(value))
+                    bookImages.Add(value);
                 SendBookCommand(action, value);
+            }
             else ShowNotice("请先选择要插入的单元格。");
-        }
-
-        private void PasteTableSelection(string data)
-        {
-            // Images copied from the drawing layer use the private selection
-            // format, not the system bitmap format.
-            if (!string.IsNullOrEmpty(data) && data.Length <= MaxJsonLength &&
-                JsonArray.TryParse(data, out var entries) && entries.Count == 1 &&
-                entries[0].ValueType == JsonValueType.Object)
-            {
-                var item = ReadObject(entries[0].GetObject());
-                if (item != null && (item.Kind == ObjectKind.Image || item.Kind == ObjectKind.Text))
-                {
-                    InsertIntoTable(item.Kind == ObjectKind.Image ? "tableImage" : "paste", item.Content);
-                    return;
-                }
-            }
-            ShowNotice("请复制单张图片或文字后粘贴到单元格。");
-        }
-
-        private async Task InsertImageAsync(IRandomAccessStream stream, int batch, Point? at, bool intoTable)
-        {
-            if (batch != generation)
-                return;
-            if (stream.Size == 0 || stream.Size > 28 * 1024 * 1024)
-            {
-                ShowNotice("图片文件太大或为空。");
-                return;
-            }
-            var decoder = await BitmapDecoder.CreateAsync(stream);
-            double longest = Math.Max(decoder.PixelWidth, decoder.PixelHeight);
-            if (longest == 0 || longest > 12000 || (double)decoder.PixelWidth * decoder.PixelHeight > 36000000)
-            {
-                if (batch == generation)
-                    ShowNotice("图片的像素尺寸太大。");
-                return;
-            }
-
-            foreach (var size in pickSizes)
-            {
-                double ratio = Math.Min(1, size / longest);
-                uint width = (uint)Math.Max(1, Math.Round(decoder.PixelWidth * ratio));
-                uint height = (uint)Math.Max(1, Math.Round(decoder.PixelHeight * ratio));
-                var transform = new BitmapTransform { ScaledWidth = width, ScaledHeight = height };
-                var pixels = (await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight,
-                    transform, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.ColorManageToSRgb)).DetachPixelData();
-                using (var output = new InMemoryRandomAccessStream())
-                {
-                    var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
-                    encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight, width, height, 96, 96, pixels);
-                    await encoder.FlushAsync();
-                    if (batch != generation)
-                        return;
-                    if (output.Size > MaxImageBytes)
-                        continue;
-
-                    output.Seek(0);
-                    byte[] buffer = new byte[(int)output.Size];
-                    using (var reader = new DataReader(output))
-                    {
-                        await reader.LoadAsync((uint)buffer.Length);
-                        reader.ReadBytes(buffer);
-                    }
-                    if (batch != generation)
-                        return;
-                    string data = Convert.ToBase64String(buffer);
-                    if (intoTable)
-                    {
-                        InsertIntoTable("tableImage", data);
-                        return;
-                    }
-                    int total = data.Length;
-                    int imageCount = 1;
-                    foreach (var item in objects)
-                    {
-                        if (item.Kind == ObjectKind.Image)
-                        {
-                            total += item.Content.Length;
-                            imageCount++;
-                        }
-                    }
-                    if (total > MaxImagesBase64 || imageCount > MaxImageCount)
-                    {
-                        ShowNotice("画布中的图片已达到存储上限。");
-                        return;
-                    }
-
-                    CancelGesture();
-                    CloseEditor(true);
-                    Point where = at ?? InsertionPoint();
-                    double displayScale = Math.Min(1, 310.0 / Math.Max(width, height));
-                    var image = new DrawingObject
-                    {
-                        Kind = ObjectKind.Image, Content = data, X = where.X, Y = where.Y,
-                        W = width * displayScale, H = height * displayScale
-                    };
-                    KeepOnSheet(image);
-                    Append(image, true);
-                    if (book != null) SetTool(Tool.Pan);
-                    return;
-                }
-            }
-            if (batch == generation)
-                ShowNotice("无法将图片缩小到存储上限。");
-        }
-
-        private static bool IsResizedPng(string data)
-        {
-            if (data.Length < 32 || data.Length > MaxImageBytes * 4 / 3 + 4)
-                return false;
-            try
-            {
-                byte[] header = Convert.FromBase64String(data.Substring(0, 32));
-                if (header.Length < 24 || header[0] != 137 || header[1] != 80 || header[2] != 78 || header[3] != 71 ||
-                    header[4] != 13 || header[5] != 10 || header[6] != 26 || header[7] != 10 ||
-                    header[12] != 73 || header[13] != 72 || header[14] != 68 || header[15] != 82)
-                    return false;
-                uint width = (uint)header[16] << 24 | (uint)header[17] << 16 | (uint)header[18] << 8 | header[19];
-                uint height = (uint)header[20] << 24 | (uint)header[21] << 16 | (uint)header[22] << 8 | header[23];
-                return width > 0 && width <= 1600 && height > 0 && height <= 1600;
-            }
-            catch (FormatException)
-            {
-                return false;
-            }
-        }
-
-        private static Task LoadDrawingImageAsync(Image image, DrawingObject item)
-        {
-            // Capping each axis independently distorts landscape and portrait images.
-            double scale = Math.Min(2, 640 / Math.Max(item.W, item.H));
-            return LoadImageAsync(image, item.Content, Math.Max(1, (int)Math.Round(item.W * scale)),
-                Math.Max(1, (int)Math.Round(item.H * scale)));
-        }
-
-        private static async Task LoadImageAsync(Image image, string data, int decodeWidth, int decodeHeight)
-        {
-            try
-            {
-                using (var stream = new InMemoryRandomAccessStream())
-                {
-                    using (var writer = new DataWriter(stream))
-                    {
-                        writer.WriteBytes(Convert.FromBase64String(data));
-                        await writer.StoreAsync();
-                        writer.DetachStream();
-                    }
-                    stream.Seek(0);
-                    var source = new BitmapImage { DecodePixelWidth = decodeWidth, DecodePixelHeight = decodeHeight };
-                    await source.SetSourceAsync(stream);
-                    image.Source = source;
-                }
-            }
-            catch (Exception)
-            {
-                // An unreadable stored image must not prevent editing the rest of the canvas.
-            }
         }
 
         private static double Clamp(double n, double min, double max) => Math.Max(min, Math.Min(max, n));

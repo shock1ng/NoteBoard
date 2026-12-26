@@ -589,8 +589,6 @@ namespace JohnnyboardPdf
         private bool CanAddDrawingSelection(List<DrawingObject> items, bool includeCanvas)
         {
             int samples = 0;
-            int imageCount = 0;
-            int imageLength = 0;
             if (items.Count + (includeCanvas ? objects.Count : 0) > MaxObjects)
             {
                 ShowNotice("对象数量超过画布上限。");
@@ -599,26 +597,19 @@ namespace JohnnyboardPdf
             if (includeCanvas)
                 Count(objects);
             Count(items);
-            if (samples <= MaxTotalSamples && imageCount <= MaxImageCount && imageLength <= MaxImagesBase64)
+            if (samples <= MaxTotalSamples)
                 return true;
-            ShowNotice("笔迹或图片数量超过画布上限。");
+            ShowNotice("笔迹数量超过画布上限。");
             return false;
 
             void Count(List<DrawingObject> drawing)
             {
                 foreach (var item in drawing)
-                {
                     samples += item.Samples?.Count ?? 0;
-                    if (item.Kind == ObjectKind.Image)
-                    {
-                        imageCount++;
-                        imageLength += item.Content.Length;
-                    }
-                }
             }
         }
 
-        private void PasteDrawingSelection(string data)
+        private async System.Threading.Tasks.Task PasteDrawingSelectionAsync(string data, int batch, bool intoTable)
         {
             if (string.IsNullOrEmpty(data) || data.Length > MaxJsonLength ||
                 !JsonArray.TryParse(data, out var entries) || entries.Count == 0 || entries.Count > MaxObjects)
@@ -627,6 +618,7 @@ namespace JohnnyboardPdf
                 return;
             }
             var items = new List<DrawingObject>();
+            var checkedImages = new Dictionary<string, string>();
             foreach (var entry in entries)
             {
                 var item = entry.ValueType == JsonValueType.Object ? ReadObject(entry.GetObject()) : null;
@@ -635,7 +627,33 @@ namespace JohnnyboardPdf
                     ShowNotice("剪贴板中的绘图内容无效。");
                     return;
                 }
+                if (item.Kind == ObjectKind.Image && checkedImages.TryGetValue(item.Content, out var reference))
+                    item.Content = reference;
+                else if (item.Kind == ObjectKind.Image)
+                {
+                    string original = item.Content;
+                    if (WorkspaceImages.IsReference(item.Content))
+                    {
+                        try { await WorkspaceImages.ReadAsync(item.Content); }
+                        catch (Exception)
+                        {
+                            if (batch == generation) ShowNotice("当前资料库中找不到这张图片，请从原文件插入。");
+                            return;
+                        }
+                    }
+                    else
+                        item.Content = await StoreInlineAsync(item.Content);
+                    if (batch != generation) return;
+                    checkedImages[original] = item.Content;
+                }
                 items.Add(item);
+            }
+            if (intoTable)
+            {
+                if (items.Count == 1 && (items[0].Kind == ObjectKind.Image || items[0].Kind == ObjectKind.Text))
+                    InsertIntoTable(items[0].Kind == ObjectKind.Image ? "tableImage" : "paste", items[0].Content);
+                else ShowNotice("请复制单张图片或文字后粘贴到单元格。");
+                return;
             }
 
             CancelGesture();

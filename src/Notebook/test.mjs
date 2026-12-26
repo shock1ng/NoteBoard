@@ -1,5 +1,6 @@
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import './build.mjs'
@@ -28,6 +29,8 @@ try {
         if (msg.type === 'contextMenu') window.contextRequest = msg
         if (msg.type === 'tableFocus') window.tableFocus = msg.active
         if (msg.type === 'chooseImage') window.chooseImage = msg
+        if (msg.type === 'image') window.pasteImage = msg
+        if (msg.type === 'layer') window.importedLayer = msg.layer
         if (msg.type === 'result') window.results.push(msg)
         if (msg.type === 'error') throw new Error(msg.error)
       },
@@ -470,12 +473,13 @@ try {
   await init(emptyTable, {zoom:1.25})
   await cell.click()
   await input('图|')
-  await cell.evaluate((el, data) => {
+  const pastePNG = () => cell.evaluate((el, data) => {
     const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
     const clipboardData = new DataTransfer()
     clipboardData.items.add(new File([bytes], 'sheet.png', {type:'image/png'}))
     el.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles:true, cancelable:true}))
   }, png)
+  await pastePNG()
   const pasted = cell.locator('img')
   await pasted.waitFor({timeout:3000})
   assert((await text()).includes('图\\|![图片]'))
@@ -494,6 +498,92 @@ try {
   assert.equal(await page.locator('#preview td img').count(), 1)
   assert.deepEqual(errors,[])
   console.log('PASS: inline table PNG, resize, undo/redo, text, save, HTML reimport, delete')
+
+  // A deliberately different thumbnail proves exports use the original.
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1280; canvas.height = 640
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = 'red'; ctx.fillRect(0,0,canvas.width,canvas.height)
+    return canvas.toDataURL('image/jpeg', .95).split(',')[1]
+  })
+  const filename = createHash('sha256').update(Buffer.from(jpeg,'base64')).digest('hex') + '.jpg'
+  const asset = 'nbasset:' + filename
+  const requests = []
+  await page.route('https://images.noteboard.local/**', route => {
+    const url = new URL(route.request().url())
+    requests.push(url.pathname)
+    if (url.pathname !== '/' + filename) return route.abort()
+    const preview = url.search === '?preview=1'
+    return route.fulfill({ body:Buffer.from(preview ? png : jpeg, 'base64'),
+      contentType:preview ? 'image/png' : 'image/jpeg',
+      headers:{'Access-Control-Allow-Origin':'https://notebook.local'} })
+  })
+  await init(emptyTable, nativeMenu)
+  await cell.click()
+  await pastePNG()
+  assert.deepEqual(await page.evaluate(() => window.pasteImage), {type:'image',table:true})
+  assert.equal(await text(), emptyTable, 'no second copy is inserted by the browser')
+  await send({type:'command',action:'tableImage',value:asset})
+  const assetText = await text(), assetSettings = await page.evaluate(() => window.lastSettings)
+  assert.deepEqual(Object.values(assetSettings.tableImages), [asset])
+  assert(!assetText.includes(asset) && !assetText.includes(jpeg))
+  await pasted.evaluate(img => img.decode())
+  assert.equal(await pasted.evaluate(img => img.naturalWidth), 240)
+  const wide = assetText.replace(/width=\d+/, 'width=520')
+  await init(wide, {settings:assetSettings, zoom:2})
+  await page.waitForFunction(() => document.querySelector('.live-table img')?.naturalWidth === 1280)
+  await init(assetText, {settings:assetSettings})
+  const drawing = {type:'Image',x:20,y:420,w:120,h:60,content:asset,color:0}
+  for (const format of ['html','png','pdf']) {
+    await send({type:'export',format,objects:[drawing],right:0,bottom:510})
+    if (format === 'html') continue
+    const originalPixels = await page.evaluate(async format => {
+      const img = new Image()
+      img.src = 'data:' + (format === 'pdf' ? 'image/jpeg' : 'image/png') + ';base64,' + results.at(-1).image
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = img.width / 2; canvas.height = img.height / 2
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+      const red = (x, y, width, height) => {
+        const pixels = ctx.getImageData(x, y, width, height).data
+        for (let i = 0; i < pixels.length; i += 4)
+          if (pixels[i] > 210 && pixels[i+1] < 50 && pixels[i+2] < 50) return true
+        return false
+      }
+      return [red(75,150,400,210), red(60,440,20,20)]
+    }, format)
+    assert.deepEqual(originalPixels, [true,true], format + ' contains both original images')
+  }
+  const assetHTML = await page.evaluate(() => results[0].html)
+  assert(!assetHTML.includes('nbasset:') && !assetHTML.includes('images.noteboard.local'))
+  assert(assetHTML.includes('image/jpeg;base64,'+jpeg) && !assetHTML.includes(png))
+  await init('', {html:assetHTML})
+  assert.equal(await text(), assetText)
+  assert.equal(await page.evaluate(() => window.importedLayer.objects[0].content), jpeg)
+  assert.deepEqual(await page.evaluate(() => Object.values(window.lastSettings.tableImages)), [jpeg])
+  const mdPicture = assetText.replace(/nbimg:\w+/, 'data:' + 'image/jpeg;base64,' + jpeg)
+  await init(mdPicture)
+  assert.equal(await pasted.count(), 1)
+  assert.deepEqual(await page.evaluate(() => Object.values(window.lastSettings.tableImages)), [jpeg])
+  await assert.rejects(init('', {html:assetHTML.replace(`&quot;content&quot;:&quot;${jpeg}`, `&quot;content&quot;:&quot;${asset}`)}),
+    /完整图片数据/, 'an imported drawing cannot reference private resources')
+  await init(`![外部](https://images.noteboard.local/${'b'.repeat(64)}.png)`)
+  assert.equal(await page.locator('.cm-content img[src*="images.noteboard.local"]').count(), 0)
+  assert(requests.length && requests.every(path => path === '/' + filename))
+
+  const many = Object.fromEntries(Array.from({length:32}, (_, i) => [i.toString(16).padStart(32,'0'),asset]))
+  const pictureRows = Object.keys(many).map(id => `\n|![图片](nbimg:${id} "width=50")||`).join('')
+  await init(emptyTable + pictureRows, {settings:{tableImages:many}, ...nativeMenu})
+  await cell.click()
+  await send({type:'command',action:'tableImage',value:asset})
+  const manySettings = await page.evaluate(() => window.lastSettings)
+  assert.equal(Object.keys(manySettings.tableImages).length, 33)
+  await init(await text(), {settings:manySettings})
+  assert.equal(await page.locator('.live-table img').count(), 33)
+  assert.deepEqual(errors,[])
+  console.log('PASS: native paste, JPEG thumbnails, 33 table images, HTML/Markdown, PNG/PDF originals and private resources')
 
   // In-place code block editing: stays highlighted, edits map to inner lines.
   await init('前文\n\n```js\nconst n = 1\nlet x = 2\n```\n\n后文')

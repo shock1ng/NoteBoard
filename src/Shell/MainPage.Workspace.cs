@@ -251,12 +251,17 @@ namespace JohnnyboardPdf
             if (!prepared && !await PrepareToLeaveAsync())
                 return;
             var content = await creativeLibrary.ReadAsync(project, forEditing: true);
+            // Compact a legacy drawing in memory, without replacing its record
+            // until a normal save. A read-only library must still be viewable.
+            string drawing = content.Canvas;
+            try { drawing = await WorkspaceImages.ExternalizeAsync(drawing); }
+            catch (Exception) { /* The original inline images are still available. */ }
             var canvas = new CreativeCanvas();
             if (project.Kind == WorkspaceKind.Notebook)
-                canvas.ConfigureNotebook(content.Canvas, content.Markdown);
+                canvas.ConfigureNotebook(drawing, content.Markdown);
             else
-                canvas.Configure(true, content.Canvas);
-            if (imported != null) canvas.ImportBook(imported, extension);
+                canvas.Configure(true, drawing);
+            if (imported != null) await canvas.ImportBookAsync(imported, extension);
 
             RememberWorkspaceState();
             ClearCreative();
@@ -481,7 +486,7 @@ namespace JohnnyboardPdf
                 string markdown = entry.Kind == WorkspaceKind.Notebook
                     ? creativeCanvas?.ExtractMarkdown()
                     : null;
-                await creativeLibrary.WriteAsync(entry, markdown, creativeCanvas.Serialize());
+                await creativeLibrary.WriteAsync(entry, markdown, creativeCanvas.Serialize(forStorage: true));
                 if (activeCreative?.Key == entry.Key)
                 {
                     if (revision == creativeRevision)

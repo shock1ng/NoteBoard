@@ -74,8 +74,9 @@ namespace JohnnyboardPdf
         {
             var extension = file.FileType.ToLowerInvariant();
             if (!TextFormats.Contains(extension)) throw new WorkspaceActionException("不支持此文件格式。");
-            if ((await file.GetBasicPropertiesAsync()).Size > 32 * 1024 * 1024)
-                throw new WorkspaceActionException("文件超过 32 MiB，未导入。请分段打开。");
+            int limit = extension == ".txt" ? 32 : 96;
+            if ((await file.GetBasicPropertiesAsync()).Size > (ulong)limit * 1024 * 1024)
+                throw new WorkspaceActionException($"文件超过 {limit} MiB，未导入。请分段打开或使用项目备份恢复。");
             string source;
             using (var reader = new StreamReader(await file.OpenStreamForReadAsync(), new UTF8Encoding(false, true), true))
             {
@@ -133,10 +134,7 @@ namespace JohnnyboardPdf
                 using (var stream = transaction.Stream.AsStreamForWrite())
                 {
                     if (ext == ".txt" || ext == ".md" || ext == ".markdown")
-                    {
-                        var bytes = new UTF8Encoding(false, true).GetBytes(creativeCanvas.ExportText(ext != ".txt"));
-                        await stream.WriteAsync(bytes, 0, bytes.Length);
-                    }
+                        await creativeCanvas.ExportTextAsync(stream, ext != ".txt");
                     else await creativeCanvas.ExportBookAsync(stream, ext == ".htm" ? "html" : ext.TrimStart('.'));
                     await stream.FlushAsync();
                     await transaction.CommitAsync();

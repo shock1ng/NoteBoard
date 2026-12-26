@@ -72,10 +72,14 @@ namespace JohnnyboardPdf
         private const string Format = "NoteBoard.WorkspaceBackup";
         private const int MB = 1024 * 1024;
         private const int MaxEntries = 20000;
-        private const long MaxTotal = 2048L * MB;
+        // Images are stored without ZIP compression and streamed one at a time.
+        // Keep the original expansion budget for text, ink and old embedded data.
+        private const long MaxDocuments = 2048L * MB;
+        private const long MaxTotal = 16L * 1024 * MB;
         private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         private readonly Dictionary<WorkspaceProject, StorageFile> projects = new Dictionary<WorkspaceProject, StorageFile>();
+        private readonly Dictionary<string, StorageFile> images = new Dictionary<string, StorageFile>(StringComparer.Ordinal);
         private readonly Dictionary<PdfNoteSource, List<StorageFile>> documents = new Dictionary<PdfNoteSource, List<StorageFile>>();
         private readonly HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> restoredKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -98,13 +102,20 @@ namespace JohnnyboardPdf
         {
             var projects = new JsonArray();
             var pdfs = new JsonArray();
+            var references = new HashSet<string>(StringComparer.Ordinal);
+            long written = 0;
             using (var zip = new ZipArchive(output, ZipArchiveMode.Create, true))
             {
                 foreach (var project in only == null ? library.GetEntries() : new[] { only })
                 {
                     var content = await library.ReadAsync(project);
                     CreativeCanvas.ValidateBackup(content.Canvas);
+                    references.UnionWith(WorkspaceImages.References(content.Canvas));
                     var record = WorkspaceProjectLibrary.SerializeRecord(content.Markdown, content.Canvas);
+                    int length = Utf8.GetByteCount(record);
+                    if (length > 160 * MB || (written += length) > MaxDocuments ||
+                        references.Count + projects.Count + 2 > MaxEntries)
+                        throw BackupLimit();
                     var path = "projects/" + projects.Count.ToString(Invariant) + ".json";
                     using (var writer = new StreamWriter(zip.CreateEntry(path, CompressionLevel.Fastest).Open(), Utf8))
                         await writer.WriteAsync(record);
@@ -115,6 +126,14 @@ namespace JohnnyboardPdf
                         ["name"] = JsonValue.CreateStringValue(project.Name),
                         ["kind"] = JsonValue.CreateStringValue(project.Kind.ToString())
                     });
+                }
+                foreach (string reference in references)
+                {
+                    string path = "images/" + WorkspaceImages.FileName(reference);
+                    var bytes = await WorkspaceImages.ReadAsync(reference);
+                    if ((written += bytes.Length) > MaxTotal) throw BackupLimit();
+                    using (var file = zip.CreateEntry(path, CompressionLevel.NoCompression).Open())
+                        await file.WriteAsync(bytes, 0, bytes.Length);
                 }
                 if (only == null)
                 {
@@ -139,7 +158,7 @@ namespace JohnnyboardPdf
                 var manifest = new JsonObject
                 {
                     ["format"] = JsonValue.CreateStringValue(Format),
-                    ["version"] = JsonValue.CreateNumberValue(1),
+                    ["version"] = JsonValue.CreateNumberValue(references.Count == 0 ? 1 : 2),
                     ["projects"] = projects, ["documents"] = pdfs
                 };
                 using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open(), Utf8))
@@ -201,9 +220,10 @@ namespace JohnnyboardPdf
             {
                 ValidateSize(zip);
                 var manifest = JsonObject.Parse(await ReadJsonAsync(Take(zip, "manifest.json", 4 * MB)));
-                if (manifest.GetNamedNumber("version") != 1)
-                    throw new InvalidDataException();
                 string format = manifest.GetNamedString("format");
+                double version = manifest.GetNamedNumber("version");
+                if (version != 1 && !(version == 2 && format == Format))
+                    throw new InvalidDataException();
                 if (format == "JohnnyboardPdf.InkBackup")
                     await StageDocumentAsync(zip, "", manifest);
                 else if (format == Format)
@@ -237,6 +257,15 @@ namespace JohnnyboardPdf
                         var file = await ExtractAsync(entry, project.Id + ".json");
                         var content = WorkspaceProjectLibrary.ParseRecord(await FileIO.ReadTextAsync(file));
                         CreativeCanvas.ValidateBackup(content.Canvas);
+                        foreach (string reference in WorkspaceImages.References(content.Canvas))
+                        {
+                            if (version != 2) throw new InvalidDataException();
+                            if (images.ContainsKey(reference)) continue;
+                            string imageName = WorkspaceImages.FileName(reference);
+                            var image = await ExtractAsync(Take(zip, "images/" + imageName, WorkspaceImages.MaxBytes), imageName);
+                            await WorkspaceImages.ReadCheckedAsync(image, reference);
+                            images.Add(reference, image);
+                        }
                         projects.Add(project, file);
                     }
                     ProjectTree.Validate(projects.Keys);
@@ -251,19 +280,29 @@ namespace JohnnyboardPdf
             }
         }
 
+        private static Exception BackupLimit() => new MainPage.WorkspaceActionException(
+            "备份内容过多。单个备份最多 16 GiB（其中正文和批注合计 2 GiB）、2 万个文件，请按项目分别备份。");
+
         internal static void ValidateSize(ZipArchive zip)
         {
             if (zip.Entries.Count > MaxEntries)
-                throw new InvalidDataException();
+                throw BackupLimit();
             long remaining = MaxTotal;
+            long documents = MaxDocuments;
             foreach (var entry in zip.Entries)
             {
+                bool image = entry.FullName.StartsWith("images/", StringComparison.Ordinal);
                 int max = entry.FullName == "manifest.json" ? 4 :
                     entry.FullName.StartsWith("projects/", StringComparison.Ordinal) ? 160 :
+                    image ? WorkspaceImages.MaxBytes / MB :
                     entry.FullName.EndsWith(".isf", StringComparison.Ordinal) ? 64 : 8;
-                if (entry.Length <= 0 || entry.Length > remaining || entry.Length > max * MB || entry.FullName.Length > 128)
+                if (entry.Length <= 0 || entry.FullName.Length > 128 ||
+                    (image && entry.CompressedLength < entry.Length / 16))
                     throw new InvalidDataException();
+                if (entry.Length > remaining || entry.Length > max * MB || (!image && entry.Length > documents))
+                    throw BackupLimit();
                 remaining -= entry.Length;
+                if (!image) documents -= entry.Length;
             }
         }
 
@@ -364,6 +403,11 @@ namespace JohnnyboardPdf
                 var root = WorkspaceStorage.Root;
                 var projectFolder = await root.CreateFolderAsync(WorkspaceProjectLibrary.FolderName, CreationCollisionOption.OpenIfExists);
                 var inkFolder = await root.CreateFolderAsync(InkStore.FolderName, CreationCollisionOption.OpenIfExists);
+                // Shared blobs may already be referenced by a different project,
+                // undo history, or a conflict copy. Never roll those files back.
+                foreach (var pair in images)
+                    await WorkspaceImages.StoreAsync(root, await WorkspaceImages.ReadCheckedAsync(pair.Value, pair.Key),
+                        pair.Key.EndsWith(".jpg", StringComparison.Ordinal));
                 var existing = new HashSet<string>((await AnnotationFilesAsync()).Select(f => f.Name.Substring(0, 64)),
                     StringComparer.OrdinalIgnoreCase);
                 foreach (var pair in documents)

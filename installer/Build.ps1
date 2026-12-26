@@ -9,7 +9,7 @@ $zip = (Resolve-Path -LiteralPath $Archive).Path
 $out = Split-Path -Parent $zip
 $build = Join-Path $out 'obj'
 $null = New-Item -ItemType Directory -Force -Path $build
-$app = Join-Path $out 'NoteBoard-0.3.7-x64-Setup.exe'
+$app = Join-Path $out 'NoteBoard-0.3.8-x64-Setup.exe'
 $test = Join-Path $build 'TestSetup.exe'
 if (!$Compiler) {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"

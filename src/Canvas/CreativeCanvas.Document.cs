@@ -107,6 +107,8 @@ namespace JohnnyboardPdf
                 core.NavigationStarting += (s, e) => e.Cancel = e.Uri != BookUrl;
                 core.NewWindowRequested += (s, e) => e.Handled = true;
                 core.WebMessageReceived += BookMessage;
+                core.AddWebResourceRequestedFilter(ImageOrigin + "*", CoreWebView2WebResourceContext.All);
+                core.WebResourceRequested += BookImageRequested;
                 core.ProcessFailed += (s, e) => BookFailure("正文进程已关闭，请保存后重新打开笔记。");
                 core.NavigationCompleted += (s, e) =>
                 {
@@ -137,7 +139,11 @@ namespace JohnnyboardPdf
             if (previous == null) return;
             bookReady.TrySetResult(false);
             bookFlush?.TrySetResult(false);
-            if (previous.CoreWebView2 != null) previous.CoreWebView2.WebMessageReceived -= BookMessage;
+            if (previous.CoreWebView2 != null)
+            {
+                previous.CoreWebView2.WebMessageReceived -= BookMessage;
+                previous.CoreWebView2.WebResourceRequested -= BookImageRequested;
+            }
             previous.Close();
         }
 
@@ -335,6 +341,10 @@ namespace JohnnyboardPdf
                 switch (msg.GetNamedString("type"))
                 {
                     case "init":
+                        var storedImages = Value(documentSettings, "tableImages", JsonValueType.Object)?.GetObject();
+                        if (storedImages != null)
+                            foreach (var pair in storedImages)
+                                if (WorkspaceImages.IsReference(pair.Value.GetString())) bookImages.Add(pair.Value.GetString());
                         var init = BookGeometry(true);
                         init["type"] = Str("init");
                         init["nativeContextMenu"] = JsonValue.CreateBooleanValue(true);
@@ -358,6 +368,9 @@ namespace JohnnyboardPdf
                     case "layer":
                         if (htmlImport == null) break;
                         var layer = msg.GetNamedObject("layer");
+                        if (layer.GetNamedArray("objects").Any(v => v.GetObject().GetNamedString("type") == "Image" &&
+                            WorkspaceImages.IsReference(v.GetObject().GetNamedString("content"))))
+                            throw new IOException("导入文件中缺少内嵌图片。");
                         ValidateBackup(layer.Stringify());
                         var importedObjects = layer.GetNamedArray("objects").Select(o => ReadObject(o.GetObject())).ToArray();
                         foreach (var item in importedObjects)
@@ -460,13 +473,42 @@ namespace JohnnyboardPdf
             catch (Exception ex) { BookFailure(ex.Message); }
         }
 
-        internal void ImportBook(string text, string extension)
+        internal async Task ImportBookAsync(string text, string extension)
         {
             if (extension == ".html" || extension == ".htm") htmlImport = text;
             else
             {
                 if (text.Contains("\r\n")) documentSettings["crlf"] = JsonValue.CreateBooleanValue(true);
                 documentText = text.Replace("\r\n","\n").Replace('\r','\n');
+                // Extract self-contained Markdown before the large payload reaches
+                // WebView2, the undo stack, or the limit for the drawing record.
+                if (extension != ".txt" && documentText.Contains("![图片](data:image/"))
+                {
+                    var images = new JsonObject();
+                    var ids = new Dictionary<string, string>();
+                    var result = new System.Text.StringBuilder();
+                    int start = 0;
+                    foreach (Match match in Regex.Matches(documentText,
+                        @"!\[图片\]\(data:image/(?:png|jpeg);base64,([a-zA-Z0-9+/]+={0,2})( ""width=[0-9]{1,4}"")?\)"))
+                    {
+                        if (match.Groups[1].Length > WorkspaceImages.MaxBytes / 3 * 4)
+                            throw new IOException("文档中的单张图片超过 12 MiB。");
+                        string reference = await StoreInlineAsync(match.Groups[1].Value);
+                        if (!ids.TryGetValue(reference, out string id))
+                        {
+                            ids.Add(reference, id = Guid.NewGuid().ToString("N"));
+                            images[id] = Str(reference);
+                        }
+                        result.Append(documentText, start, match.Index - start);
+                        result.Append("![图片](nbimg:").Append(id).Append(match.Groups[2].Value).Append(')');
+                        start = match.Index + match.Length;
+                    }
+                    if (images.Count != 0)
+                    {
+                        documentText = result.Append(documentText, start, documentText.Length - start).ToString();
+                        documentSettings["tableImages"] = images;
+                    }
+                }
             }
             if (extension == ".txt") documentSettings["plain"] = JsonValue.CreateBooleanValue(true);
         }
@@ -535,31 +577,64 @@ namespace JohnnyboardPdf
             editor?.Select(obj.Content.IndexOf(query, StringComparison.OrdinalIgnoreCase), query.Length);
         }
 
-        internal string ExportText(bool markdown)
+        internal async Task ExportTextAsync(Stream output, bool markdown)
         {
             CloseEditor(true);
-            var parts = new List<string>();
-            if (documentText.Length > 0)
+            var images = Value(documentSettings, "tableImages", JsonValueType.Object)?.GetObject();
+            string text = documentText;
+            bool crlf = documentSettings.GetNamedBoolean("crlf", false);
+            string newline = crlf ? "\r\n" : "\n";
+            string Normalize(string part) => part.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", newline);
+            using (var writer = new System.IO.StreamWriter(output, new System.Text.UTF8Encoding(false, true), 65536, true))
             {
-                var images = Value(documentSettings, "tableImages", JsonValueType.Object)?.GetObject();
-                parts.Add(images == null ? documentText : Regex.Replace(documentText,
-                    @"!\[[^\]\r\n]{0,256}\]\(nbimg:([0-9a-f]{32})(?: ""width=[0-9]{1,4}"")?\)", match =>
+                // Resolve images one at a time instead of building a second copy of
+                // the entire notebook (including all of its Base64 data) in memory.
+                async Task WriteImageAsync(string data)
+                {
+                    bool linked = WorkspaceImages.IsReference(data);
+                    if (!linked && !WorkspaceImages.IsInlineImage(data)) throw new IOException("无法读取笔记中的图片。");
+                    bool jpeg = linked ? data.EndsWith(".jpg", StringComparison.Ordinal) : data.StartsWith("/9j/", StringComparison.Ordinal);
+                    await writer.WriteAsync("data:image/" + (jpeg ? "jpeg" : "png") + ";base64,");
+                    if (!linked) { await writer.WriteAsync(data); return; }
+                    var bytes = await WorkspaceImages.ReadAsync(data);
+                    const int block = 48 * 1024;
+                    for (int n = 0; n < bytes.Length; n += block)
+                        await writer.WriteAsync(Convert.ToBase64String(bytes, n, Math.Min(block, bytes.Length - n)));
+                }
+
+                int start = 0;
+                if (images != null)
+                {
+                    foreach (Match match in Regex.Matches(text, @"!\[[^\]\r\n]{0,256}\]\(nbimg:([0-9a-f]{32})(?: ""width=[0-9]{1,4}"")?\)"))
                     {
-                        if (!markdown) return "[图片]";
-                        string id = match.Groups[1].Value;
-                        string data = Value(images, id, JsonValueType.String)?.GetString();
-                        if (string.IsNullOrEmpty(data) || !IsResizedPng(data)) return match.Value;
-                        return match.Value.Replace("nbimg:" + id, "data:image/png;base64," + data);
-                    }));
+                        var id = match.Groups[1];
+                        string data = Value(images, id.Value, JsonValueType.String)?.GetString();
+                        if (string.IsNullOrEmpty(data)) continue;
+                        await writer.WriteAsync(Normalize(text.Substring(start, match.Index - start)));
+                        start = match.Index + match.Length;
+                        if (!markdown) { await writer.WriteAsync("[图片]"); continue; }
+                        await writer.WriteAsync(text.Substring(match.Index, id.Index - "nbimg:".Length - match.Index));
+                        await WriteImageAsync(data);
+                        await writer.WriteAsync(text.Substring(id.Index + id.Length, start - id.Index - id.Length));
+                    }
+                }
+                await writer.WriteAsync(Normalize(text.Substring(start)));
+                bool separate = text.Length > 0;
+                foreach (var o in objects.OrderBy(i => i.Y).ThenBy(i => i.X))
+                {
+                    if (o.Kind != ObjectKind.Text && !(markdown && o.Kind == ObjectKind.Image)) continue;
+                    if (separate) await writer.WriteAsync(newline + newline);
+                    separate = true;
+                    if (o.Kind == ObjectKind.Text) await writer.WriteAsync(Normalize(o.Content));
+                    else
+                    {
+                        await writer.WriteAsync("![图片](");
+                        await WriteImageAsync(o.Content);
+                        await writer.WriteAsync(" \"width=" + (int)Clamp(Math.Round(o.W), 32, 1600) + "\")");
+                    }
+                }
+                await writer.FlushAsync();
             }
-            foreach (var o in objects.OrderBy(i => i.Y).ThenBy(i => i.X))
-            {
-                if (o.Kind == ObjectKind.Text) parts.Add(o.Content);
-                else if (markdown && o.Kind == ObjectKind.Image)
-                    parts.Add("![图片](data:" + "image/png;base64," + o.Content + ")");
-            }
-            var text = string.Join("\n\n", parts).Replace("\r\n","\n").Replace('\r','\n');
-            return documentSettings.GetNamedBoolean("crlf", false) ? text.Replace("\n","\r\n") : text;
         }
 
         internal async Task ExportBookAsync(Stream output, string format)
@@ -573,6 +648,8 @@ namespace JohnnyboardPdf
             foreach (var obj in objects)
             {
                 var item = WriteObject(obj);
+                if (obj.Kind == ObjectKind.Image && WorkspaceImages.IsReference(obj.Content))
+                    bookImages.Add(obj.Content);
                 Color display = ContentColor(obj.Color);
                 item["displayColor"] = Num(display.R << 16 | display.G << 8 | display.B);
                 entries.Add(item);

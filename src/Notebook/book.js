@@ -8,7 +8,7 @@ import { GFM } from '@lezer/markdown'
 import { refresh, editMode, live, liveKeys, visibleText, tableContext } from './live.js'
 import { run, onHeading } from './commands.js'
 import { headings, fromHTML, render, diagrams } from './markdown.js'
-import { addImage, clipboardImage, imageChanges, loadImages } from './table-images.js'
+import { addImage, clipboardImage, imageChanges, loadImages, sharpen } from './table-images.js'
 
 const $ = s => document.querySelector(s)
 const bar = $('#bar'), scroll = $('#scroll'), paper = $('#paper'), page = $('#ruled')
@@ -34,6 +34,9 @@ function layout() {
   })
 }
 scroll.addEventListener('scroll', layout)
+for (const event of ['load', 'error']) paper.addEventListener(event, ({target}) => {
+  if (target.matches('img[data-nb-image]')) sharpen(target)
+}, true)
 const obs = new ResizeObserver(layout)
 for (const node of [scroll, paper, editor, preview]) obs.observe(node)
 
@@ -278,7 +281,7 @@ function command(action,value) {
   if (action === 'tableImage') {
     const widget = tableContext.widget
     if (!widget) throw Error('请先选择要插入图片的单元格。')
-    widget.insertImage(view, addImage(source(), value))
+    widget.insertImage(view, addImage(value))
     return
   }
   if (action === 'paste' && tableContext.widget && value) return tableContext.widget.insert(view, value)
@@ -560,7 +563,8 @@ document.addEventListener('paste', e => {
     tableContext.set(td, widget.caretOffset(td, true))
     const file = [...e.clipboardData.files].find(f => f.type.startsWith('image/'))
     const text = e.clipboardData.getData('text/plain')
-    if (file) {
+    if (file && nativeContextMenu) send('image', {table:true})
+    else if (file) {
       clipboardImage(file).then(data => {
         if (td.isConnected && td.closest('.live-table') === tableContext.dom &&
             +td.dataset.r === tableContext.r && +td.dataset.c === tableContext.c)
@@ -579,6 +583,7 @@ document.addEventListener('paste', e => {
   } else if (editor.contains(e.target) && e.clipboardData.getData('text/plain').includes('\r\n')) settings.crlf = true
 }, true)
 function geometry(data) {
+  const previous = zoom
   zoom = data.zoom || 1
   appearance({ zoom })
   if (data.cornerInset != null) scroll.style.setProperty('--corner-inset', data.cornerInset + 'px')
@@ -588,6 +593,7 @@ function geometry(data) {
   page.style.setProperty('--content-bottom', contentBottom + 'px')
   editor.style.maxWidth = preview.style.maxWidth = Math.max(80, scroll.clientWidth/zoom - 102) + 'px'
   if (data.x != null) scroll.scrollTo(data.x, data.y)
+  if (zoom > previous) paper.querySelectorAll('img[data-nb-image]').forEach(sharpen)
   layout()
 }
 window.addEventListener('resize', () => geometry({zoom, right:contentWidth, bottom:contentBottom}))

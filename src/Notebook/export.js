@@ -1,4 +1,35 @@
 import { md, diagrams, render } from './markdown.js'
+import { dataURL, fileURL, imageData, isEmbedded, readImage } from './table-images.js'
+
+// Never fetch an arbitrary src from the document. Only the host-provided
+// resource map and drawing layer can name files. Materialize each original
+// once per export, not the smaller image currently visible in the editor.
+async function embedImages(article, objects) {
+  const originals = new Map()
+  async function original(data) {
+    const url = fileURL(data)
+    if (!url && isEmbedded(data)) return data
+    if (originals.has(url)) return originals.get(url)
+    if (url) {
+      const response = await fetch(url, {credentials:'omit', redirect:'error'})
+      if (response.ok) {
+        const blob = await response.blob()
+        const body = (await readImage(blob)).split(',')[1]
+        if (isEmbedded(body)) {
+          originals.set(url, body)
+          return body
+        }
+      }
+    }
+    throw Error('无法读取笔记中的原图，请检查资料库后重试。')
+  }
+  for (const img of article.querySelectorAll('img[data-nb-image]')) {
+    img.src = dataURL(await original(imageData(img.dataset.nbImage)))
+    img.removeAttribute('loading')
+  }
+  for (const object of objects)
+    if (object.type === 'Image') object.content = await original(object.content)
+}
 
 export async function save({ source, title, settings, send, format, objects, right, bottom }) {
   const esc = md.utils.escapeHtml
@@ -17,9 +48,11 @@ export async function save({ source, title, settings, send, format, objects, rig
   document.body.append(wrap)
   try {
     const article = sheet.querySelector('article')
+    await embedImages(article, objects)
     await diagrams(article)
     await document.fonts.ready
-    await Promise.all([...article.querySelectorAll('img')].map(i => i.decode().catch(()=>{})))
+    await Promise.all([...article.querySelectorAll('img')].map(i =>
+      i.dataset.nbImage ? i.decode() : i.decode().catch(()=>{})))
     const pdf = format === 'pdf'
     const row = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--row')) || 40
     const page = pdf ? Math.max(row*5, Math.floor((width*Math.SQRT2-8)/row)*row) : 0
@@ -90,7 +123,7 @@ function drawLayer(objects, width, height) {
       'stroke-linecap':'round','stroke-linejoin':'round',fill:'none'}
     switch(o.type) {
       case 'Image':
-        make('image',{x,y,width:w,height:h,href:'data:'+'image/png;base64,'+content,preserveAspectRatio:'none'})
+        make('image',{x,y,width:w,height:h,href:dataURL(content),preserveAspectRatio:'none'})
         break
       case 'Text': {
         const el = make('foreignObject',{x,y,width:w+4,height:h+8})

@@ -8,10 +8,7 @@ NoteBoard 是一款 Windows 笔记应用，把 **笔记本、自由画板和 PDF
 
 **系统要求：** Windows 11 或 Windows 10 版本 2004（内部版本 19041）及以上，x64 处理器。笔记本正文需要 Microsoft Edge WebView2 运行时。
 
-| 你需要的版本 | 获取方式 |
-| --- | --- |
-| 直接安装已发布版 **0.2.0** | [下载中文安装器 EXE](https://github.com/shock1ng/NoteBoard/releases/download/v0.2.0/NoteBoard-0.2.0-x64-Setup.exe) · [手动安装 ZIP](https://github.com/shock1ng/NoteBoard/releases/download/v0.2.0/NoteBoard-0.2.0-x64.zip) · [校验值](https://github.com/shock1ng/NoteBoard/releases/download/v0.2.0/SHA256SUMS.txt) |
-| 使用本文介绍的 **0.3.7** | [从源码构建](#从源码构建与打包)，或按 [0.3.7 安装指南](docs/安装说明.md) 使用已取得的安装包。此版本尚未上传到 [GitHub Releases](https://github.com/shock1ng/NoteBoard/releases)。 |
+**NoteBoard 0.3.8** · [下载中文安装器 EXE](https://github.com/shock1ng/NoteBoard/releases/download/v0.3.8/NoteBoard-0.3.8-x64-Setup.exe) · [手动安装 ZIP](https://github.com/shock1ng/NoteBoard/releases/download/v0.3.8/NoteBoard-0.3.8-x64.zip) · [校验值](https://github.com/shock1ng/NoteBoard/releases/download/v0.3.8/SHA256SUMS.txt) · [版本说明](https://github.com/shock1ng/NoteBoard/releases/tag/v0.3.8)
 
 **首次安装**
 
@@ -21,7 +18,7 @@ NoteBoard 是一款 Windows 笔记应用，把 **笔记本、自由画板和 PDF
 
 **原地升级**：先保存项目、[备份资料](#保存与恢复)并关闭旧版，再运行较新版本的安装器，选择 **更新**。无需卸载或重置应用。
 
-使用 ZIP 时，请先全部解压，再按对应版本的说明手动安装：[0.2.0](https://github.com/shock1ng/NoteBoard/blob/v0.2.0/docs/安装说明.md) · [0.3.7](docs/安装说明.md#用-zip-手动安装)。遇到证书不受信任、缺少运行库或文件占用等问题，请查看[安装报错与处理方法](docs/安装说明.md#安装报错)。
+使用 ZIP 时，请先全部解压，再按[手动安装说明](docs/安装说明.md#用-zip-手动安装)操作。遇到证书不受信任、缺少运行库或文件占用等问题，请查看[安装报错与处理方法](docs/安装说明.md#安装报错)。
 
 ## 功能介绍
 
@@ -48,6 +45,12 @@ NoteBoard 是一款 Windows 笔记应用，把 **笔记本、自由画板和 PDF
 
 画完后仍能修改形状。用指针或框选工具单击图形，拖动矩形或椭圆的边来改变宽高，拖动直线或箭头的端点来改变长度和方向。右键菜单还可以把椭圆调成正圆，或把线段对齐到水平、45°、垂直方向。
 
+### 插入截图和照片
+
+笔记本、表格和画板都可以用 `Ctrl+V` 粘贴截图，或通过 **插入图片** 选择文件。图片可以拖动缩放，取消了每处 32 张的单独限制。画板和笔记本绘图层仍共用每个项目 900 个绘图对象的限制。
+
+单张原图可以达到 256 MiB、最长边 32768 像素、总像素 1 亿。插入时会自动压缩，普通图片最长保留 4096 像素，长截图最长保留 16384 像素。截图优先使用 PNG，照片使用高质量 JPEG。需要保留相机原片时，请另存原文件。
+
 ### PDF 阅读与批注
 
 - **阅读**：从 **文件 → 打开 PDF…** 选择文档。左下角可以翻页、在 **10%–1000%** 间缩放或一键适应页面。在设置中可以切换连续滚动与逐页阅读，调整预加载页数。
@@ -63,7 +66,7 @@ NoteBoard 是一款 Windows 笔记应用，把 **笔记本、自由画板和 PDF
 <details>
 <summary>查看界面截图：笔记本、画板、PDF 与工具圆盘</summary>
 
-0.3.7 内置三份古诗词示例，供首次使用时试写、试画和试批注。可以随时移除，重启后不会重复添加。[示例素材说明](docs/山水诗笺素材.md)
+0.3.8 内置三份古诗词示例，供首次使用时试写、试画和试批注。可以随时移除，重启后不会重复添加。[示例素材说明](docs/山水诗笺素材.md)
 
 | [笔记本](docs/images/notebook.png) | [自由画板](docs/images/board.png) | [PDF 批注](docs/images/pdf.png) |
 | --- | --- | --- |
@@ -78,6 +81,8 @@ NoteBoard 是一款 Windows 笔记应用，把 **笔记本、自由画板和 PDF
 自动保存默认开启，右上角保存图标旁的开关可随时切换。按 `Ctrl+S` 可手动保存。默认资料库位于 `文档\NoteBoardData`，可在 **设置 → 数据保存位置** 查看实际路径。
 
 **换机或重装前，请同时备份资料库和原始 PDF。** 备份 ZIP 包含笔记本、画板、图片和 PDF 批注，不包含 PDF 原件。
+
+从 0.3.8 起，图片保存在资料库的 `WorkspaceImages` 目录，重复图片只存一份。手动复制资料库时请复制整个 `NoteBoardData` 文件夹。新版可打开旧笔记和旧备份；含独立图片的新项目和备份需要 0.3.8 或更高版本，多台设备共用资料库时请一起升级。
 
 | 要做什么 | 操作 |
 | --- | --- |
@@ -101,7 +106,7 @@ NoteBoard 是一款 Windows 笔记应用，把 **笔记本、自由画板和 PDF
 
 ## 从源码构建与打包
 
-当前源码版本为 **0.3.7**，对应 Windows 程序包 **1.4.61.0**。应用沿用 `JohnnyboardPDF` 包标识，以支持原地升级。
+当前源码版本为 **0.3.8**，对应 Windows 程序包 **1.4.62.0**。应用沿用 `JohnnyboardPDF` 包标识，以支持原地升级。
 
 1. 在 Visual Studio 2022 中安装“通用 Windows 平台开发”工作负载、C# UWP 工具和 Windows SDK `10.0.22621.0`。
 2. 打开 [JohnnyboardPdf.sln](JohnnyboardPdf.sln)，还原 NuGet 包，选择 `x64`。启用 Windows 开发者模式后，可以按 `F5` 调试。
@@ -111,7 +116,7 @@ NoteBoard 是一款 Windows 笔记应用，把 **笔记本、自由画板和 PDF
 MSBuild.exe .\JohnnyboardPdf.csproj /restore /m /p:Configuration=Release /p:Platform=x64 /p:GenerateAppxPackageOnBuild=true /p:AppxBundle=Never
 ```
 
-输出目录为 `AppPackages\JohnnyboardPdf_1.4.61.0_x64_Test`。程序包默认未签名，分发需要与发布者匹配的签名证书及私钥。仓库不含私钥。签名、ZIP 打包和中文安装器构建步骤见 [installer/README.md](installer/README.md)。
+输出目录为 `AppPackages\JohnnyboardPdf_1.4.62.0_x64_Test`。程序包默认未签名，分发需要与发布者匹配的签名证书及私钥。仓库不含私钥。签名、ZIP 打包和中文安装器构建步骤见 [installer/README.md](installer/README.md)。
 
 修改 [笔记本编辑器](src/Notebook) 后，在该目录运行 `npm ci` 和 `npm test`，重新打包离线资源并用本机 Edge 验证。详见[第三方许可](Assets/Notebook/ThirdPartyNotices.txt)。
 

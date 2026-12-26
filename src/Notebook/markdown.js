@@ -8,7 +8,7 @@ import hljs from 'highlight.js/lib/common'
 import DOMPurify from 'dompurify'
 import Turndown from 'turndown'
 import { gfm } from 'turndown-plugin-gfm'
-import { imageURL, imageWidth } from './table-images.js'
+import { imageOrigin, imageURL, imageWidth, isEmbedded } from './table-images.js'
 
 const math = { renderToString: (value, options) =>
   katex.renderToString(value, { ...options, throwOnError: false, trust: false, maxSize: 50, maxExpand: 500 }) }
@@ -24,7 +24,8 @@ export const md = new MarkdownIt({
 const defaultImage = md.renderer.rules.image
 md.renderer.rules.image = (tokens, index, ...args) => {
   const token = tokens[index]
-  const ref = /^nbimg:([a-f0-9]{32})$/.exec(token.attrGet('src'))
+  const src = token.attrGet('src')
+  const ref = /^nbimg:([a-f0-9]{32})$/.exec(src)
   if (ref) {
     const url = imageURL(ref[1])
     if (!url) return '[图片]'
@@ -32,7 +33,13 @@ md.renderer.rules.image = (tokens, index, ...args) => {
     token.attrSet('src', url)
     token.attrSet('data-nb-image', ref[1])
     token.attrSet('width', String(imageWidth(width ? +width[1] : 160)))
+    if (url.startsWith(imageOrigin)) token.attrSet('loading', 'lazy')
     token.attrSet('title', '图片')
+  } else {
+    // A literal URL in imported Markdown must not access private resources.
+    try {
+      if (new URL(src, document.baseURI).origin === imageOrigin) return '[图片]'
+    } catch { return '[图片]' }
   }
   return defaultImage(tokens, index, ...args)
 }
@@ -100,13 +107,19 @@ export function fromHTML(html) {
   const body = new DOMParser().parseFromString(clean, 'text/html').body
   const original = body.querySelector('template#noteboard-source')
   if (original) {
-    const layer = body.querySelector('template#noteboard-layer')
+    const saved = body.querySelector('template#noteboard-layer')
+    const layer = saved ? JSON.parse(saved.content.textContent) : null
+    if (layer?.objects?.some(item => (item.type === 'Image' && !isEmbedded(item.content)) ||
+        (item.type !== 'Text' && typeof item.content === 'string' && item.content.startsWith('nbasset:'))))
+      throw Error('请导入包含完整图片数据的 HTML 文件。')
     const tableImages = {}
     for (const img of body.querySelectorAll('img[data-nb-image]')) {
       const src = img.getAttribute('src') || ''
-      if (src.startsWith('data:' + 'image/png;base64,')) tableImages[img.dataset.nbImage] = src.split(',')[1]
+      if (!/^[a-f0-9]{32}$/.test(img.dataset.nbImage)) continue
+      if (!/^data:image\/(?:png|jpeg);base64,/.test(src)) throw Error('HTML 中的表格图片没有嵌入文件。')
+      tableImages[img.dataset.nbImage] = src.slice(src.indexOf(',') + 1)
     }
-    return {text:original.content.textContent,layer:layer ? JSON.parse(layer.content.textContent) : null, tableImages}
+    return {text:original.content.textContent,layer,tableImages}
   }
   return {text:converter.turndown(body)}
 }

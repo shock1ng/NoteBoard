@@ -115,6 +115,7 @@
     <Compile Include="src\Shell\MainPage.Poetry.cs" />
     <Compile Include="src\Shell\MainPage.Notebook.cs" />
     <Compile Include="src\Canvas\CreativeCanvas.Document.cs" />
+    <Compile Include="src\Canvas\CreativeCanvas.Images.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -152,6 +153,7 @@
 
   <ItemGroup>
     <Compile Include="src\Storage\WorkspaceBackup.cs" />
+    <Compile Include="src\Storage\WorkspaceImages.cs" />
     <Compile Include="src\Storage\WorkspaceProjectLibrary.cs" />
     <Compile Include="src\Storage\ProjectTree.cs" />
     <Compile Include="src\Storage\WorkspaceStorage.cs" />

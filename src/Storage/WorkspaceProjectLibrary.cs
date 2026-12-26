@@ -76,7 +76,8 @@ namespace JohnnyboardPdf
     {
         internal const string FolderName = "WorkspaceProjects";
         internal const string PreviewFolderName = "WorkspacePreviews";
-        private const int CreativeVersion = 1;
+        private const int EmbeddedVersion = 1;
+        private const int LinkedVersion = 2;
         private static ApplicationDataContainer Index => ApplicationData.Current.LocalSettings.CreateContainer(
             FolderName, ApplicationDataCreateDisposition.Always);
 
@@ -122,6 +123,11 @@ namespace JohnnyboardPdf
             var external = WorkspaceStorage.Current;
             if (external == null && initialRecord == null)
                 return StoreLocal(project);
+            if (initialRecord != null)
+            {
+                var data = ParseRecord(initialRecord);
+                initialRecord = SerializeRecord(data.Markdown, await WorkspaceImages.ExternalizeAsync(data.Canvas));
+            }
             var folder = await WorkspaceStorage.Root.CreateFolderAsync(FolderName, CreationCollisionOption.OpenIfExists);
             var created = await WorkspaceStorage.WriteJsonAsync(folder, project.Id + ".json",
                 initialRecord ?? SerializeRecord("", ""), true);
@@ -205,7 +211,8 @@ namespace JohnnyboardPdf
         internal static (string Markdown, string Canvas) ParseRecord(string json)
         {
             var record = JsonObject.Parse(json);
-            if (record.GetNamedNumber("version", 0) != CreativeVersion)
+            double version = record.GetNamedNumber("version", 0);
+            if (version != EmbeddedVersion && version != LinkedVersion)
                 throw new InvalidDataException();
             if (!record.ContainsKey("markdown") && !record.ContainsKey("canvas"))
                 throw new InvalidDataException();
@@ -215,9 +222,12 @@ namespace JohnnyboardPdf
 
         internal static string SerializeRecord(string markdown, string canvas)
         {
+            // Older builds skip objects they cannot decode. They must reject a
+            // linked project instead of silently dropping images on the next save.
+            bool linked = canvas != null && canvas.Contains("\"nbasset:");
             return new JsonObject
             {
-                ["version"] = JsonValue.CreateNumberValue(CreativeVersion),
+                ["version"] = JsonValue.CreateNumberValue(linked ? LinkedVersion : EmbeddedVersion),
                 ["markdown"] = JsonValue.CreateStringValue(markdown ?? ""),
                 ["canvas"] = JsonValue.CreateStringValue(canvas ?? "")
             }.Stringify();
@@ -225,8 +235,15 @@ namespace JohnnyboardPdf
 
         internal async Task WriteAsync(WorkspaceProject project, string markdown, string canvas)
         {
-            var folder = await WorkspaceStorage.Root.CreateFolderAsync(FolderName, CreationCollisionOption.OpenIfExists);
-            await WorkspaceStorage.WriteJsonAsync(folder, project.Id + ".json", SerializeRecord(markdown, canvas));
+            var root = WorkspaceStorage.Root;
+            canvas = await WorkspaceImages.ExternalizeAsync(canvas);
+            if (canvas?.Length > CreativeCanvas.MaxJsonLength) throw new InvalidDataException();
+            string record = SerializeRecord(markdown, canvas);
+            if (Encoding.UTF8.GetByteCount(record) > 160 * 1024 * 1024)
+                throw new MainPage.WorkspaceActionException("项目正文过大，请拆分后再保存。");
+            var folder = await root.CreateFolderAsync(FolderName, CreationCollisionOption.OpenIfExists);
+            if (!root.IsEqual(WorkspaceStorage.Root)) throw new WorkspaceConflictException();
+            await WorkspaceStorage.WriteJsonAsync(folder, project.Id + ".json", record);
         }
 
         internal async Task RemoveAsync(WorkspaceProject project)
