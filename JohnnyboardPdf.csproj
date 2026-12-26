@@ -112,6 +112,7 @@
     </Compile>
     <Compile Include="src\Canvas\InkSelectionGeometry.cs" />
     <Compile Include="src\Shell\MainPage.Library.cs" />
+    <Compile Include="src\Shell\MainPage.Poetry.cs" />
     <Compile Include="src\Shell\MainPage.Notebook.cs" />
     <Compile Include="src\Canvas\CreativeCanvas.Document.cs" />
   </ItemGroup>
@@ -185,6 +186,7 @@
     <PackageReference Include="Microsoft.UI.Xaml" Version="2.8.7" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <Content Include="Assets\Notebook\**\*" />
+    <Content Include="Assets\Poetry\*" />
   </ItemGroup>
 
   <Import Project="$(MSBuildExtensionsPath)\Microsoft\WindowsXaml\v$(VisualStudioVersion)\Microsoft.Windows.UI.Xaml.CSharp.targets" />

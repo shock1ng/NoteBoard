@@ -400,7 +400,22 @@ namespace JohnnyboardPdf
             return copy.GetStrokes().Select(stroke => stroke.Clone()).ToArray();
         }
 
-        private static async Task WritePageAsync(string documentKey, uint pageIndex, InkStroke[] strokes)
+        internal static async Task AddSampleAsync(string key, InkStroke[] strokes, PdfTextNote[] notes)
+        {
+            await StorageGate.WaitAsync();
+            try
+            {
+                var folder = await WorkspaceStorage.Root.CreateFolderAsync(FolderName, CreationCollisionOption.OpenIfExists);
+                string ink = GetFileName(key, 0), text = Path.ChangeExtension(ink, ".json");
+                if (await folder.TryGetItemAsync(ink) == null)
+                    await WritePageAsync(key, 0, strokes, createOnly: true);
+                if (await folder.TryGetItemAsync(text) == null)
+                    await WorkspaceStorage.WriteJsonAsync(folder, text, PdfTextNote.Serialize(notes), true);
+            }
+            finally { StorageGate.Release(); }
+        }
+
+        private static async Task WritePageAsync(string documentKey, uint pageIndex, InkStroke[] strokes, bool createOnly = false)
         {
             var root = WorkspaceStorage.Root;
             var name = GetFileName(documentKey, pageIndex);
@@ -425,7 +440,10 @@ namespace JohnnyboardPdf
                     if (bytes == 0 || !await stream.FlushAsync())
                         throw new IOException("无法写入批注笔迹。");
                 }
-                await WorkspaceStorage.ReplaceContentAsync(folder, name, file);
+                if (createOnly)
+                    await file.RenameAsync(name, NameCollisionOption.FailIfExists);
+                else
+                    await WorkspaceStorage.ReplaceContentAsync(folder, name, file);
             }
             catch
             {

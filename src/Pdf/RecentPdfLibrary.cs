@@ -25,6 +25,8 @@ namespace JohnnyboardPdf
             Alias = alias;
             FilePath = filePath;
             Location = string.IsNullOrEmpty(filePath) ? string.Empty : Path.GetDirectoryName(filePath) ?? string.Empty;
+            if (Location.StartsWith(ApplicationData.Current.LocalFolder.Path + "\\", StringComparison.OrdinalIgnoreCase))
+                Location = Path.GetFileName(Location);
             LastOpened = lastOpened;
         }
     }

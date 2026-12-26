@@ -20,9 +20,15 @@ namespace JohnnyboardPdf
             if (WorkspaceStorage.HasSelection)
             {
                 await RestoreStorageAsync();
+                if (WorkspaceStorage.IsCustom)
+                    await EnsurePoetrySamplesAsync();
+                RefreshProjects();
                 return;
             }
             var notice = await WorkspaceStorage.EnsureDefaultAsync(creativeLibrary, projects);
+            // Do not mark the samples as installed in a temporary fallback library.
+            if (notice?.Alert != true)
+                await EnsurePoetrySamplesAsync();
             RefreshProjects();
             if (notice == null)
                 return;
@@ -57,7 +63,6 @@ namespace JohnnyboardPdf
                         break;
                 }
             }
-            RefreshProjects();
         }
 
         private async void SettingsButton_Click(object sender, RoutedEventArgs e)

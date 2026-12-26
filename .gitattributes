@@ -1,0 +1,2 @@
+# Keep the bundled PDF byte-identical across checkouts: annotations use its file hash.
+Assets/Poetry/*.pdf binary

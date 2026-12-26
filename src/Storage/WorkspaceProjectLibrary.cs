@@ -113,12 +113,23 @@ namespace JohnnyboardPdf
                 names.Add(entry.Name);
             var project = new WorkspaceProject(Guid.NewGuid().ToString("N"),
                 title ?? NextName(kind, names), kind, DateTime.UtcNow.Ticks, parent);
+            return await AddAsync(project, null);
+        }
+
+        // Publish an entry only after its initial content is safely on disk.
+        internal async Task<WorkspaceProject> AddAsync(WorkspaceProject project, string initialRecord)
+        {
             var external = WorkspaceStorage.Current;
-            if (external == null)
+            if (external == null && initialRecord == null)
                 return StoreLocal(project);
-            var folder = await external.Folder.CreateFolderAsync(FolderName, CreationCollisionOption.OpenIfExists);
-            var created = await WorkspaceStorage.WriteJsonAsync(folder, project.Id + ".json", SerializeRecord("", ""), true);
-            try { await external.UpdateAsync(new[] { project }); }
+            var folder = await WorkspaceStorage.Root.CreateFolderAsync(FolderName, CreationCollisionOption.OpenIfExists);
+            var created = await WorkspaceStorage.WriteJsonAsync(folder, project.Id + ".json",
+                initialRecord ?? SerializeRecord("", ""), true);
+            try
+            {
+                if (external == null) return StoreLocal(project);
+                await external.UpdateAsync(new[] { project });
+            }
             catch
             {
                 try { await created.DeleteAsync(); }

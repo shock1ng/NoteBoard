@@ -20,7 +20,7 @@ namespace NoteBoard.Setup
     internal static class Deployment
     {
         private const string Family = "JohnnyboardPDF_48fceq8rgjs94";
-        private static readonly Version Target = new Version(1, 4, 60, 0);
+        private static readonly Version Target = new Version(1, 4, 61, 0);
 
         internal static readonly (string File, string Name, Version Minimum)[] Dependencies =
         {

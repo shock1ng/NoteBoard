@@ -412,6 +412,7 @@ namespace JohnnyboardPdf
             try
             {
                 await MatchImportedPdfAsync(document);
+                await EnsurePoetryAnnotationsAsync(document);
                 await ShowPageAsync(document, document.LastPage, true, true);
             }
             catch

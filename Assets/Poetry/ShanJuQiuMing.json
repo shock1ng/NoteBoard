@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "viewX": 0,
+  "viewY": 0,
+  "notebookGrid": 2,
+  "title": "山居秋暝 · 诗词手记",
+  "createdAt": "{{Created}}",
+  "bodyStyle": {
+    "font": "微软雅黑",
+    "size": 20,
+    "ruled": true,
+    "tableImages": {
+      "5939ce36652f49dc99a32c2b8f46c199": "{{Autumn}}",
+      "1764f46e6a1646cc83ea37e69e191ede": "{{Winter}}"
+    }
+  },
+  "objects": [
+    { "type": "Image", "x": 464, "y": 137, "w": 342, "h": 228, "width": 1, "color": 0, "content": "{{Autumn}}" }
+  ]
+}

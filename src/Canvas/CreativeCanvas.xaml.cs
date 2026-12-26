@@ -3732,8 +3732,13 @@ namespace JohnnyboardPdf
             }
         }
 
-        private static Task LoadDrawingImageAsync(Image image, DrawingObject item) =>
-            LoadImageAsync(image, item.Content, (int)Clamp(item.W * 2, 1, 640), (int)Clamp(item.H * 2, 1, 640));
+        private static Task LoadDrawingImageAsync(Image image, DrawingObject item)
+        {
+            // Capping each axis independently distorts landscape and portrait images.
+            double scale = Math.Min(2, 640 / Math.Max(item.W, item.H));
+            return LoadImageAsync(image, item.Content, Math.Max(1, (int)Math.Round(item.W * scale)),
+                Math.Max(1, (int)Math.Round(item.H * scale)));
+        }
 
         private static async Task LoadImageAsync(Image image, string data, int decodeWidth, int decodeHeight)
         {

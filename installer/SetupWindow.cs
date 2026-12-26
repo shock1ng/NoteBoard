@@ -12,8 +12,8 @@ using Windows.Management.Deployment;
 
 [assembly: AssemblyTitle("NoteBoard 安装程序")]
 [assembly: AssemblyProduct("NoteBoard")]
-[assembly: AssemblyVersion("0.3.6.0")]
-[assembly: AssemblyInformationalVersion("0.3.6")]
+[assembly: AssemblyVersion("0.3.7.0")]
+[assembly: AssemblyInformationalVersion("0.3.7")]
 
 namespace NoteBoard.Setup
 {
@@ -111,7 +111,7 @@ namespace NoteBoard.Setup
                     Display("已有更新版本", "无需降级。请从开始菜单打开 NoteBoard。");
                     break;
                 case Plan.Current:
-                    Display("已安装 NoteBoard 0.3.6", "当前账户已安装此版本，无需重复安装。", "打开 NoteBoard");
+                    Display("已安装 NoteBoard 0.3.7", "当前账户已安装此版本，无需重复安装。", "打开 NoteBoard");
                     cancel.Content = "关闭";
                     break;
                 default:
