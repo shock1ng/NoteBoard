@@ -11,9 +11,9 @@ namespace NoteBoard.Setup
     // Only the original, published archive is accepted. Never read a loose package or certificate.
     internal sealed class Payload : IDisposable
     {
-        internal const string ArchiveHash = "E0A4D2C850AA358D01548DC9D6B0E833860F1E2CD41996DB63E5F2C9FA0E2ADC";
+        internal const string ArchiveHash = "FC5616A240BACF74FD267C98CEC02104FC969BC59ACBE3E6F429E9CE4E861B42";
         internal const string CertificateHash = "873DC7142415B1541685638FFD999A6A511A94898AF717B3925BDFB2C26432F8";
-        internal const string MainPackage = "NoteBoard-0.3.0-x64.msix";
+        internal const string MainPackage = "NoteBoard-0.3.4-x64.msix";
         private readonly ZipArchive archive;
         private readonly List<string> files = new List<string>();
         private string directory;

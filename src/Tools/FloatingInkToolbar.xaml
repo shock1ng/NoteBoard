@@ -82,10 +82,6 @@
         </Style>
         <Style x:Key="InkDockButton" TargetType="Button" BasedOn="{StaticResource InkDockButtonBase}"/>
         <Style x:Key="InkDockToggle" TargetType="ToggleButton" BasedOn="{StaticResource InkDockButtonBase}"/>
-        <Style x:Key="InkDockGlyph" TargetType="FontIcon">
-            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
-            <Setter Property="FontSize" Value="17"/>
-        </Style>
     </UserControl.Resources>
 
     <Border Background="{StaticResource InkDockFace}" BorderBrush="{StaticResource InkDockRule}" BorderThickness="1" CornerRadius="8" Padding="4">
@@ -127,9 +123,8 @@
                 <ToggleButton x:Name="EraserButton" Style="{StaticResource InkDockToggle}" Tag="Eraser" Click="Tool_Click"
                               AutomationProperties.Name="橡皮擦" ToolTipService.ToolTip="橡皮擦"/>
                 <ToggleButton x:Name="TextButton" Style="{StaticResource InkDockToggle}" Tag="Text" Click="Tool_Click"
-                              AutomationProperties.Name="文本框" ToolTipService.ToolTip="文本框">
-                    <FontIcon Style="{StaticResource InkDockGlyph}" Glyph="&#xE8D2;"/>
-                </ToggleButton>
+                              AutomationProperties.Name="文本框" ToolTipService.ToolTip="文本框"
+                              Content="{Binding Foreground, ElementName=TextButton}"/>
                 <Border x:Name="SettingsRule" Background="{StaticResource InkDockRule}" Width="24" Height="1" Margin="0,2"
                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 <StackPanel x:Name="PresetRail" Orientation="Vertical" Spacing="3" Visibility="Collapsed"/>

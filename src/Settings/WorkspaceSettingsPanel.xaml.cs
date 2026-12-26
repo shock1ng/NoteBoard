@@ -13,7 +13,7 @@ namespace JohnnyboardPdf
     {
         private const int MinimumPreload = 1;
         private const int MaximumPreload = 5;
-        private string selectedTheme = "navy";
+        private string selectedTheme = WorkspaceTheme.DefaultId;
 
         public WorkspaceSettingsPanel()
         {
@@ -34,6 +34,9 @@ namespace JohnnyboardPdf
         internal void Configure(bool continuous, int preload, string theme, InkDockEdge dock, string startupMode,
             Color rule, Color accent, bool autoSave)
         {
+            // Treat an absent or unknown value as the install default.  Explicit
+            // navy/graphite choices remain available when they are saved.
+            theme = WorkspaceTheme.Normalize(theme);
             RequestedTheme = theme == "light" ? ElementTheme.Light : ElementTheme.Dark;
 
             Color card, combo, hover, selected, segment, text, muted;
@@ -88,7 +91,7 @@ namespace JohnnyboardPdf
             SelectedFolder = WorkspaceStorage.IsCustom ? WorkspaceStorage.Current.Folder : null;
             LocationChanged = false;
             UpdateLocation();
-            selectedTheme = theme == "light" || theme == "graphite" ? theme : "navy";
+            selectedTheme = theme;
             (selectedTheme == "light" ? LightChoice : selectedTheme == "graphite" ? GraphiteChoice : NavyChoice).IsChecked = true;
             DockPosition.SelectedIndex = (int)dock;
             StartupChoice.SelectedIndex = startupMode == "resume" ? 1 : 0;

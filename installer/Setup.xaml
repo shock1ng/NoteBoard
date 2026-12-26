@@ -40,7 +40,7 @@
                    RenderOptions.BitmapScalingMode="HighQuality"/>
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="NoteBoard" FontFamily="Segoe UI" FontSize="23" FontWeight="SemiBold"/>
-                <TextBlock Text="0.3.0   ·   Windows x64" FontFamily="Segoe UI" Foreground="#546376"/>
+                <TextBlock Text="0.3.4   ·   Windows x64" FontFamily="Segoe UI" Foreground="#546376"/>
             </StackPanel>
         </DockPanel>
         <Border Height="1" Background="#E5EAF0" Margin="0,22,0,20"/>

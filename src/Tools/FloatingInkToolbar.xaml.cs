@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using Windows.UI;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation;
-using Windows.UI.Xaml.Automation.Peers;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Media;
@@ -37,7 +34,8 @@ namespace JohnnyboardPdf
             InitializeComponent();
             toolForeground = (Brush)Resources["InkDockText"];
             selectedForeground = (Brush)Resources["InkDockSelectedText"];
-            eraserIcon = new InkToolIcon(32, 19);
+            TextButton.ContentTemplate = InkToolIcon.TemplateFor(RadialInkCommand.Text);
+            eraserIcon = new InkToolIcon();
             EraserButton.Content = eraserIcon;
             UpdateDock();
             SetState(selectedTool, false, false, false);
@@ -107,6 +105,11 @@ namespace JohnnyboardPdf
             }
 
             PresetRail.Visibility = index == 0 ? Visibility.Collapsed : Visibility.Visible;
+            RefreshThemeColors();
+        }
+
+        internal void RefreshThemeColors()
+        {
             UpdateEraserIcon();
             RefreshPresetState();
         }
@@ -137,13 +140,15 @@ namespace JohnnyboardPdf
             TextButton.IsChecked = command == RadialInkCommand.Text;
             EraserButton.IsChecked = command == RadialInkCommand.Eraser;
             PanButton.Foreground = PanButton.IsChecked == true ? selectedForeground : toolForeground;
+            TextButton.Foreground = TextButton.IsChecked == true ? selectedForeground : toolForeground;
             EraserButton.Foreground = EraserButton.IsChecked == true ? selectedForeground : toolForeground;
             UpdateEraserIcon();
         }
 
         private void UpdateEraserIcon()
         {
-            eraserIcon.Set(RadialInkCommand.Eraser, eraserPreset, EraserButton.Foreground);
+            eraserIcon.Set(RadialInkCommand.Eraser, eraserPreset, EraserButton.Foreground,
+                EraserButton.IsChecked == true || WorkspaceTheme.CurrentId != "light");
             string label = eraserPreset == null ? "橡皮擦" : InkToolIcon.Label(eraserPreset);
             AutomationProperties.SetName(EraserButton, label);
             ToolTipService.SetToolTip(EraserButton, label);
@@ -245,7 +250,7 @@ namespace JohnnyboardPdf
 
         private sealed class PresetTile
         {
-            private readonly InkToolIcon icon = new InkToolIcon(32, 19);
+            private readonly InkToolIcon icon = new InkToolIcon();
             private string label;
 
             public PresetTile(Style buttonStyle)
@@ -259,7 +264,7 @@ namespace JohnnyboardPdf
             public void SetSelected(bool selected, Brush foreground)
             {
                 Button.IsChecked = selected;
-                icon.Set(Preset.Command, Preset, foreground);
+                icon.Set(Preset.Command, Preset, foreground, selected || WorkspaceTheme.CurrentId != "light");
             }
 
             public void Update(InkToolPreset preset)
@@ -274,84 +279,6 @@ namespace JohnnyboardPdf
                 }
             }
 
-        }
-    }
-
-    internal sealed class InkToolIcon : Grid
-    {
-        private static readonly FontFamily Mdl2 = new FontFamily("Segoe MDL2 Assets");
-        private static readonly FontFamily Symbols = new FontFamily("Segoe UI Symbol");
-        private readonly SolidColorBrush colorBrush = new SolidColorBrush();
-        private readonly FontIcon glyph;
-        private readonly TextBlock badge;
-        private RadialInkCommand? displayedCommand;
-
-        internal InkToolIcon(double side, double glyphSize)
-        {
-            Width = Height = side;
-            IsHitTestVisible = false;
-            AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
-            RowDefinitions.Add(new RowDefinition { Height = new GridLength(11) });
-            RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            glyph = new FontIcon { FontSize = glyphSize, Foreground = colorBrush };
-            badge = new TextBlock
-            {
-                FontSize = 10,
-                FontWeight = Windows.UI.Text.FontWeights.SemiBold,
-                LineHeight = 11,
-                LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Top
-            };
-            Children.Add(glyph);
-            Children.Add(badge);
-        }
-
-        internal void Set(RadialInkCommand command, InkToolPreset preset, Brush badgeBrush)
-        {
-            if (displayedCommand != command)
-            {
-                SetGlyph(glyph, command);
-                displayedCommand = command;
-            }
-            colorBrush.Color = Tint(command, preset?.Color);
-            badge.Text = preset == null ? "" : FormatWidth(preset.Width);
-            badge.Foreground = badgeBrush;
-            SetRow(glyph, preset == null ? 0 : 1);
-            SetRowSpan(glyph, preset == null ? 2 : 1);
-            glyph.Margin = preset == null ? new Thickness(0) : new Thickness(0, 0, 5, 0);
-        }
-
-        internal static FontIcon MenuIcon(RadialInkCommand command, InkToolPreset preset)
-        {
-            var icon = new FontIcon { Foreground = new SolidColorBrush(Tint(command, preset?.Color)) };
-            SetGlyph(icon, command);
-            return icon;
-        }
-
-        internal static string Label(InkToolPreset preset) => $"{preset.DisplayName}（粗细 {FormatWidth(preset.Width)}）";
-
-        private static string FormatWidth(double width) => width.ToString("0.##", CultureInfo.CurrentCulture);
-
-        private static void SetGlyph(FontIcon icon, RadialInkCommand command)
-        {
-            string value = command == RadialInkCommand.Eraser ? "\uE75C" : InkToolPreset.GlyphFor(command);
-            icon.FontFamily = value == "\uE62C" ? Symbols : Mdl2;
-            icon.Glyph = value == "\uE62C" ? "\u2571" : value;
-        }
-
-        private static Color Tint(RadialInkCommand command, Color? presetColor)
-        {
-            if (command == RadialInkCommand.Eraser)
-                return Color.FromArgb(255, 219, 102, 130);
-
-            Color color = presetColor ?? InkToolPreset.DefaultColor(command);
-            int peak = Math.Max(color.R, Math.Max(color.G, color.B));
-            if (peak < 110)
-                return Color.FromArgb(255, (byte)(color.R + 90), (byte)(color.G + 95), (byte)(color.B + 108));
-            if (color.R > 230 && color.G > 170 && color.B < 100)
-                return Color.FromArgb(255, 189, 132, 19);
-            return Color.FromArgb(255, color.R, color.G, color.B);
         }
     }
 }

@@ -242,13 +242,15 @@ namespace JohnnyboardPdf
             page.InkSurface.IsHitTestVisible = page.InkSurface.InkPresenter.IsInputEnabled =
                 ready && !IsMarkTool && tool != RadialInkCommand.Pan && tool != RadialInkCommand.Text;
             page.TextLayer.IsHitTestVisible = ready && tool == RadialInkCommand.Text;
-            page.MarkInput.IsHitTestVisible = ready && IsMarkTool;
+            page.MarkInput.IsHitTestVisible = ready && (IsMarkTool || tool == RadialInkCommand.Pan);
         }
 
         private void OnPageInkChanged(PdfPageView page)
         {
             if (!IsMounted(session, page))
                 return;
+            if (page == markView && selectedMark != null && !page.Ink.Strokes.Contains(selectedMark.Stroke))
+                CancelMark();
             if (page.DisplayedNotes != page.Ink.Notes)
             {
                 page.TextLayer.Children.Clear();
@@ -321,7 +323,11 @@ namespace JohnnyboardPdf
             if (rangeChanged || zoomChanged)
             {
                 if (zoomChanged)
+                {
                     UpdatePdfLayoutWidth();
+                    if (selectedMark != null && !markPointer.HasValue)
+                        ShowMarkHandles(selectedMark.Points);
+                }
                 QueueRender();
             }
             QueueWorkspaceState();
@@ -470,6 +476,7 @@ namespace JohnnyboardPdf
                     IsHitTestVisible = false
                 };
                 MarkInput.Children.Add(MarkPreview);
+                MarkInput.Children.Add(MarkHandles);
                 Children.Add(Raster);
                 Children.Add(TextLayer);
                 Children.Add(InkSurface);
@@ -485,6 +492,7 @@ namespace JohnnyboardPdf
             internal Image Raster { get; }
             internal Grid MarkInput { get; }
             internal Polyline MarkPreview { get; }
+            internal Canvas MarkHandles { get; } = new Canvas { IsHitTestVisible = false };
             internal string InkKey { get; set; }
             internal bool NotesFailed { get; set; }
             internal uint RasterWidth { get; set; }

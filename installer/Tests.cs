@@ -70,9 +70,9 @@ namespace NoteBoard.Setup
             {
                 Check(Environment.Is64BitProcess, "Not x64");
                 Check(Deployment.Decide(null, false) == Plan.Install, "New installation");
-                Check(Deployment.Decide(new Version(1, 4, 53, 0), false) == Plan.Update, "Upgrade");
-                Check(Deployment.Decide(new Version(1, 4, 54, 0), false) == Plan.Current, "Same version");
-                Check(Deployment.Decide(new Version(1, 4, 55, 0), false) == Plan.Newer, "Downgrade");
+                Check(Deployment.Decide(new Version(1, 4, 57, 0), false) == Plan.Update, "Upgrade");
+                Check(Deployment.Decide(new Version(1, 4, 58, 0), false) == Plan.Current, "Same version");
+                Check(Deployment.Decide(new Version(1, 4, 59, 0), false) == Plan.Newer, "Downgrade");
                 Check(Deployment.Decide(new Version(1, 4, 52, 0), true) == Plan.Development, "Development");
                 try
                 {

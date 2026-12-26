@@ -301,9 +301,17 @@ namespace JohnnyboardPdf
             var button = MakeButton(42);
             tool.Button = button;
             var content = new Grid { Width = 38, Height = 38, IsHitTestVisible = false };
-            tool.Icon = ToolIcon(tool);
-            tool.Icon.FontSize = 19;
-            content.Children.Add(tool.Icon);
+            if (tool.Preset != null || tool.Command == RadialInkCommand.Eraser)
+            {
+                tool.InkIcon = new InkToolIcon();
+                content.Children.Add(tool.InkIcon);
+            }
+            else
+            {
+                tool.Icon = ToolIcon(tool);
+                tool.Icon.FontSize = 19;
+                content.Children.Add(tool.Icon);
+            }
             if (tool.Command == RadialInkCommand.Pan && tool.Preset == null)
             {
                 // Pointer overlay at the hand's lower-right corner reads as "drag + pointer".
@@ -322,15 +330,6 @@ namespace JohnnyboardPdf
                 content.Children.Add(pointer);
                 tool.IconArrow = pointer;
             }
-            tool.Badge = new TextBlock
-            {
-                FontSize = 9,
-                FontWeight = Windows.UI.Text.FontWeights.SemiBold,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 2, 2, 0)
-            };
-            content.Children.Add(tool.Badge);
             button.Content = content;
             button.Click += (sender, args) => InvokeTool(tool, button, button.FocusState);
             double radius = wheelTools.Count > 10 ? 82 : ToolRadius;
@@ -384,21 +383,14 @@ namespace JohnnyboardPdf
                 Brush text = active ? accent : foreground;
                 item.Button.Foreground = text;
                 item.Button.IsEnabled = IsToolEnabled(item.Command);
-                if (item.Preset != null && item.IconColor != item.Preset.Color)
-                {
-                    if (item.Icon.Foreground is SolidColorBrush brush &&
-                        InkToolIcon.MenuIcon(item.Command.Value, item.Preset).Foreground is SolidColorBrush color)
-                        brush.Color = color.Color;
-                    item.IconColor = item.Preset.Color;
-                }
-                else if (item.Preset == null && item.Command != RadialInkCommand.Eraser)
+                if (item.InkIcon != null)
+                    item.InkIcon.Set(item.Command.Value, item.Preset, text, WorkspaceTheme.CurrentId != "light");
+                else
                 {
                     item.Icon.Foreground = text;
                     if (item.IconArrow != null)
                         item.IconArrow.Fill = text;
                 }
-                item.Badge.Text = item.Preset == null ? "" : FormatWidth(item.Preset.Width);
-                item.Badge.Foreground = text;
                 SetToolLabel(item.Button, ToolLabel(item.Command, item.Preset));
                 if (item.Settings != null)
                 {
@@ -453,8 +445,6 @@ namespace JohnnyboardPdf
 
         private FontIcon ToolIcon(ToolTarget tool)
         {
-            if (tool.Preset != null || tool.Command == RadialInkCommand.Eraser)
-                return InkToolIcon.MenuIcon(tool.Command.Value, tool.Preset);
             switch (tool.Command)
             {
                 case RadialInkCommand.Pan:
@@ -800,7 +790,8 @@ namespace JohnnyboardPdf
                 var restore = new MenuFlyoutItem
                 {
                     Text = "添加 " + ToolLabel(command, preset),
-                    Icon = InkToolIcon.MenuIcon(command, preset)
+                    Icon = InkToolIcon.MenuIcon(command, new SolidColorBrush(
+                        InkToolIcon.Tint(command, preset, WorkspaceTheme.CurrentId != "light")))
                 };
                 restore.Click += (sender, args) => SetToolVisible(id, true);
                 menu.Items.Add(restore);
@@ -1735,10 +1726,9 @@ namespace JohnnyboardPdf
             internal InkToolPreset Preset { get; set; }
             internal Button Button { get; set; }
             internal FontIcon Icon { get; set; }
+            internal InkToolIcon InkIcon { get; set; }
             internal Path IconArrow { get; set; }
-            internal TextBlock Badge { get; set; }
             internal Button Settings { get; set; }
-            internal Color? IconColor { get; set; }
 
             internal ToolTarget(RadialInkCommand? command, InkToolPreset preset = null)
             {

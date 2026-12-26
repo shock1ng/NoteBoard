@@ -146,6 +146,6 @@ namespace JohnnyboardPdf
 
         internal RadialInkCommand Command { get; }
         public string Name => InkToolPreset.LabelFor(Command);
-        public string Glyph => InkToolPreset.GlyphFor(Command);
+        public DataTemplate IconTemplate => InkToolIcon.TemplateFor(Command);
     }
 }

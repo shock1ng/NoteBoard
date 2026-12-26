@@ -4,8 +4,45 @@ using Windows.Foundation;
 
 namespace JohnnyboardPdf
 {
+    [Flags]
+    internal enum ShapeHandle
+    {
+        None = 0, Left = 1, Right = 2, Top = 4, Bottom = 8,
+        TopLeft = Top | Left, TopRight = Top | Right,
+        BottomLeft = Bottom | Left, BottomRight = Bottom | Right,
+        Start = 16, End = 32
+    }
+
     internal static class PageMarkGeometry
     {
+        internal static readonly ShapeHandle[] BoxHandles =
+        {
+            ShapeHandle.TopLeft, ShapeHandle.Top, ShapeHandle.TopRight, ShapeHandle.Right,
+            ShapeHandle.BottomRight, ShapeHandle.Bottom, ShapeHandle.BottomLeft, ShapeHandle.Left
+        };
+        internal static readonly ShapeHandle[] SegmentHandles = { ShapeHandle.Start, ShapeHandle.End };
+
+        internal static Point HandlePosition(ShapeHandle handle, Point start, Point end)
+        {
+            if (handle == ShapeHandle.Start) return start;
+            if (handle == ShapeHandle.End) return end;
+            double x = (handle & ShapeHandle.Left) != 0 ? start.X :
+                (handle & ShapeHandle.Right) != 0 ? end.X : (start.X + end.X) / 2;
+            double y = (handle & ShapeHandle.Top) != 0 ? start.Y :
+                (handle & ShapeHandle.Bottom) != 0 ? end.Y : (start.Y + end.Y) / 2;
+            return new Point(x, y);
+        }
+
+        internal static Rect ResizeBox(ShapeHandle handle, Rect original, double dx, double dy, double minSize = 5)
+        {
+            double left = original.Left, top = original.Top, right = original.Right, bottom = original.Bottom;
+            if ((handle & ShapeHandle.Left) != 0) left = Math.Min(left + dx, right - minSize);
+            if ((handle & ShapeHandle.Right) != 0) right = Math.Max(right + dx, left + minSize);
+            if ((handle & ShapeHandle.Top) != 0) top = Math.Min(top + dy, bottom - minSize);
+            if ((handle & ShapeHandle.Bottom) != 0) bottom = Math.Max(bottom + dy, top + minSize);
+            return new Rect(left, top, right - left, bottom - top);
+        }
+
         internal static IReadOnlyList<Point> Build(RadialInkCommand tool, Point start, Point end,
             IReadOnlyList<Point> gesture, double width)
         {
@@ -105,7 +142,7 @@ namespace JohnnyboardPdf
             return result;
         }
 
-        private static double DistanceToSegmentSquared(Point point, Point start, Point end)
+        internal static double DistanceToSegmentSquared(Point point, Point start, Point end)
         {
             double dx = end.X - start.X;
             double dy = end.Y - start.Y;

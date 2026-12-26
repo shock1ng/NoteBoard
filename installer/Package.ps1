@@ -14,13 +14,13 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $repo = Split-Path -Parent $PSScriptRoot
-if (!$PackageDirectory) { $PackageDirectory = Join-Path $repo 'AppPackages\JohnnyboardPdf_1.4.54.0_x64_Test' }
-if (!$OutputDirectory) { $OutputDirectory = Join-Path $repo 'AppPackages\NoteBoard-0.3.0-release' }
+if (!$PackageDirectory) { $PackageDirectory = Join-Path $repo 'AppPackages\JohnnyboardPdf_1.4.58.0_x64_Test' }
+if (!$OutputDirectory) { $OutputDirectory = Join-Path $repo 'AppPackages\NoteBoard-0.3.4-release' }
 $PackageDirectory = (Resolve-Path -LiteralPath $PackageDirectory).Path
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 $staging = Join-Path $OutputDirectory 'staging'
-$zipPath = Join-Path $OutputDirectory 'NoteBoard-0.3.0-x64.zip'
-$msixPath = Join-Path $staging 'NoteBoard-0.3.0-x64.msix'
+$zipPath = Join-Path $OutputDirectory 'NoteBoard-0.3.4-x64.zip'
+$msixPath = Join-Path $staging 'NoteBoard-0.3.4-x64.msix'
 $expectedCertificateHash = '873DC7142415B1541685638FFD999A6A511A94898AF717B3925BDFB2C26432F8'
 
 if (Test-Path -LiteralPath $zipPath) { throw "Output already exists: $zipPath. Choose a new -OutputDirectory." }
@@ -68,7 +68,7 @@ if (!$msixSource) { throw "No MSIX found in $PackageDirectory" }
 $manifest = Read-AppxManifest $msixSource.FullName
 $identity = $manifest.Package.Identity
 if ($identity.Name -ne 'JohnnyboardPDF' -or $identity.Publisher -ne 'CN=Johnnyboard PDF' -or
-    $identity.Version -ne '1.4.54.0' -or $identity.ProcessorArchitecture -ne 'x64') {
+    $identity.Version -ne '1.4.58.0' -or $identity.ProcessorArchitecture -ne 'x64') {
     throw "Unexpected package identity: $($identity.Name) $($identity.Version) $($identity.ProcessorArchitecture)"
 }
 
@@ -131,10 +131,10 @@ if ($LASTEXITCODE) { throw "signtool verify failed: $LASTEXITCODE" }
 $msixHash = Get-Sha256 $msixPath
 $dependencyLines = ($dependencies | ForEach-Object { "    '.\Dependencies\$($_.File)'" }) -join ",`r`n"
 $instructions = @"
-NoteBoard 0.3.0 手动安装说明（Windows x64）
+NoteBoard 0.3.4 手动安装说明（Windows x64）
 
-应用内版本：0.3.0
-Windows 程序包版本：1.4.54.0
+应用内版本：0.3.4
+Windows 程序包版本：1.4.58.0
 适用系统：Windows 11，或 Windows 10 版本 2004（内部版本 19041）及以上。
 
 一、核对文件
@@ -142,7 +142,7 @@ Windows 程序包版本：1.4.54.0
 在解压后的文件夹地址栏输入 powershell，回车，执行：
 
     Get-FileHash .\NoteBoard.cer -Algorithm SHA256
-    Get-FileHash .\NoteBoard-0.3.0-x64.msix -Algorithm SHA256
+    Get-FileHash .\NoteBoard-0.3.4-x64.msix -Algorithm SHA256
 
 证书 SHA-256：$certHash
 MSIX SHA-256：$msixHash
@@ -158,16 +158,16 @@ MSIX SHA-256：$msixHash
 
 三、安装或更新
 
-1. 已安装旧版时，先保存并关闭 NoteBoard，备份重要资料，再双击 NoteBoard-0.3.0-x64.msix 选择“更新”。
+1. 已安装旧版时，先保存并关闭 NoteBoard，备份重要资料，再双击 NoteBoard-0.3.4-x64.msix 选择“更新”。
 2. 首次安装直接双击 MSIX，选择“安装”。
 3. 如果缺少运行库或出现 0x80073CF3，在当前文件夹打开 Windows PowerShell，执行：
 
 `$deps = @(
 $dependencyLines
 )
-Add-AppxPackage -Path '.\NoteBoard-0.3.0-x64.msix' -DependencyPath `$deps
+Add-AppxPackage -Path '.\NoteBoard-0.3.4-x64.msix' -DependencyPath `$deps
 
-4. 安装后在开始菜单搜索 NoteBoard。右上角设置中应显示 0.3.0。
+4. 安装后在开始菜单搜索 NoteBoard。右上角设置中应显示 0.3.4。
 
 四、备份提醒
 
@@ -183,7 +183,7 @@ $zipStream = [IO.File]::Create($zipPath)
 try {
     $archive = [IO.Compression.ZipArchive]::new($zipStream, [IO.Compression.ZipArchiveMode]::Create)
     try {
-        Add-ZipFile $archive $msixPath 'NoteBoard-0.3.0-x64.msix'
+        Add-ZipFile $archive $msixPath 'NoteBoard-0.3.4-x64.msix'
         Add-ZipFile $archive (Join-Path $staging 'NoteBoard.cer') 'NoteBoard.cer'
         Add-ZipFile $archive (Join-Path $staging 'ThirdPartyNotices.txt') 'ThirdPartyNotices.txt'
         Add-ZipFile $archive (Join-Path $staging '安装说明.txt') '安装说明.txt'
@@ -194,9 +194,9 @@ try {
 } finally { $zipStream.Dispose() }
 
 $result = [pscustomobject]@{
-    Version = '0.3.0'
-    PackageVersion = '1.4.54.0'
-    Setup = (Join-Path $OutputDirectory 'NoteBoard-0.3.0-x64-Setup.exe')
+    Version = '0.3.4'
+    PackageVersion = '1.4.58.0'
+    Setup = (Join-Path $OutputDirectory 'NoteBoard-0.3.4-x64-Setup.exe')
     SetupHash = $null
     Zip = $zipPath
     ZipHash = (Get-Sha256 $zipPath)
@@ -207,14 +207,14 @@ $result = [pscustomobject]@{
 }
 $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'packaging.json') -Encoding UTF8
 $sums = @(
-    "$($result.ZipHash)  NoteBoard-0.3.0-x64.zip"
-    "$msixHash  NoteBoard-0.3.0-x64.msix"
+    "$($result.ZipHash)  NoteBoard-0.3.4-x64.zip"
+    "$msixHash  NoteBoard-0.3.4-x64.msix"
     "$certHash  NoteBoard.cer"
 )
 # The installer embeds this archive, so its own hash belongs here too.
 if (Test-Path -LiteralPath $result.Setup) {
     $result.SetupHash = Get-Sha256 $result.Setup
-    $sums = @("$($result.SetupHash)  NoteBoard-0.3.0-x64-Setup.exe") + $sums
+    $sums = @("$($result.SetupHash)  NoteBoard-0.3.4-x64-Setup.exe") + $sums
     $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'packaging.json') -Encoding UTF8
 }
 [IO.File]::WriteAllLines((Join-Path $OutputDirectory 'SHA256SUMS.txt'), $sums, [Text.UTF8Encoding]::new($false))

@@ -8,6 +8,7 @@ import { GFM } from '@lezer/markdown'
 import { refresh, editMode, live, tableContext } from './live.js'
 import { run } from './commands.js'
 import { headings, fromHTML, render, diagrams } from './markdown.js'
+import { addImage, clipboardImage, imageChanges, loadImages } from './table-images.js'
 
 const $ = s => document.querySelector(s)
 const bar = $('#bar'), scroll = $('#scroll'), paper = $('#paper'), page = $('#ruled')
@@ -21,7 +22,7 @@ const wrapping = new Compartment()
 const wrapMode = () => settings.wrap === false ? [] : EditorView.lineWrapping
 document.head.append(styles)
 let view, zoom = 1, css = '', wordCount = '', contentWidth = 0, contentBottom = 0, frame = 0
-let settings = {}, initialized = false, blank = null, recountTimer
+let settings = {}, initialized = false, nativeContextMenu = false, blank = null, recountTimer
 const source = () => blank === null ? view.state.doc.toString() : view.state.sliceDoc(0, blank)
 function layout() {
   if (!view || frame) return
@@ -39,7 +40,11 @@ for (const node of [scroll, paper, editor, preview]) obs.observe(node)
 function changed(edited = false) {
   if (!initialized) return
   if (edited === true) { blank = null; lastPress = null }
-  send('changed', { text: source(), settings: { ...settings, css }, title: title.value,
+  const text = source()
+  const style = { ...settings, css }
+  const images = imageChanges(text)
+  if (images) style.tableImages = images
+  send('changed', { text, settings:style, title: title.value,
     undo: undoDepth(view.state) > 0, redo: redoDepth(view.state) > 0 })
   clearTimeout(recountTimer)
   if (view.state.doc.length < 30000) stats(true)
@@ -48,15 +53,16 @@ function changed(edited = false) {
 function stats(recount) {
   const { doc, selection } = view.state
   if (recount) {
-    const text = source()
+    const text = source().replace(/!\[图片\]\(nbimg:[a-f0-9]{32} "width=\d+"\)/g, '')
     const word = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])[\p{L}\p{N}])+/gu
     let count = 0
     while (word.test(text)) count++
     wordCount = `${count} 字  ·  ${text.length} 字符`
   }
   const pos = selection.main.head, line = doc.lineAt(pos)
-  $('#stats').textContent = `${wordCount}  ·  ${line.number} 行 ${pos-line.from+1} 列` +
+  const text = `${wordCount}  ·  ${line.number} 行 ${pos-line.from+1} 列` +
     (selection.main.empty ? '' : `  ·  选中 ${selection.main.to-selection.main.from}`)
+  send('stats', { text })
 }
 function createView(text) {
   const keys = { 'Mod-b':'bold','Mod-i':'italic','Mod-u':'underline','Mod-k':'link','Mod-h':'replace',
@@ -122,7 +128,27 @@ function gap(from, count) {
   blank = count ? from : null
 }
 function clearGap() { if (blank !== null) gap(blank, 0) }
+function placeCaret(event, rect, preserveSelection = false) {
+  const extra = Math.floor((event.clientY - rect.bottom) / (zoom * rowHeight())) + 1
+  if (extra > 0) gap(view.state.doc.length, extra)
+  else {
+    const pos = view.posAtCoords({ x: Math.min(rect.right-1, Math.max(rect.left+1,event.clientX)), y:event.clientY }, false)
+      ?? view.state.doc.length
+    const { from, to } = view.state.selection.main
+    let inside = preserveSelection && from < to && pos >= from && pos <= to
+    if (inside && (pos === from || pos === to)) {
+      // posAtCoords also snaps blank space after a line to its last offset.
+      // Only keep a boundary selection when the click hits the selected glyph.
+      const edge = view.coordsForChar(pos === from ? from : to - 1)
+      if (edge) inside = event.clientX >= edge.left && event.clientX <= edge.right
+    }
+    if (!inside) view.dispatch({ selection:{ anchor:pos } })
+  }
+  view.focus()
+}
 page.addEventListener('mousedown', event => {
+  if (event.target.closest('.live-table')) { lastPress = null; clearGap(); return }
+  tableContext.set(null)
   if (mode.value === 'preview' || event.button || event.target.closest('button,a,input')) return
   // The first click can create a new .cm-line under the pointer, so the
   // browser's dblclick (which requires the same target) is not reliable.
@@ -143,16 +169,10 @@ page.addEventListener('mousedown', event => {
   const rect = editor.getBoundingClientRect()
   if (event.clientY >= rect.bottom || event.target === page) {
     event.preventDefault()
-    const extra = Math.floor((event.clientY - rect.bottom) / (zoom * rowHeight())) + 1
-    if (extra > 0) gap(view.state.doc.length, extra)
-    else {
-      const pos = view.posAtCoords({ x: Math.min(rect.right-1, Math.max(rect.left+1,event.clientX)), y:event.clientY }, false)
-      view.dispatch({ selection:{ anchor:pos ?? view.state.doc.length } })
-    }
-    view.focus()
+    placeCaret(event, rect)
   }
 }, true)
-title.onfocus = clearGap
+title.onfocus = () => { tableContext.set(null); clearGap() }
 title.oninput = () => changed()
 title.onblur = () => send('title', { title:title.value })
 title.onkeydown = e => { if (e.key === 'Enter') focusEditor() }
@@ -161,6 +181,7 @@ function focusEditor() {
   view.focus()
 }
 function switchMode(value) {
+  tableContext.set(null)
   clearGap()
   mode.value = value
   const read = value === 'preview'
@@ -248,9 +269,18 @@ for (const id of ['font','size','heading','color']) {
   }
 }
 function command(action,value) {
-  if (action === 'chooseImage') return send('chooseImage')
+  if (action === 'leaveTable') return tableContext.set(null)
+  if (action === 'chooseImage') return send('chooseImage', tableContext.widget ? {table:true} : {})
+  if (action === 'tableImage') {
+    const widget = tableContext.widget
+    if (!widget) throw Error('请先选择要插入图片的单元格。')
+    widget.insertImage(view, addImage(source(), value))
+    return
+  }
+  if (action === 'paste' && tableContext.widget && value) return tableContext.widget.insert(view, value)
   if (['rowAbove','rowBelow','rowDelete','colLeft','colRight','colDelete'].includes(action)) {
     const { widget, r, c } = tableContext
+    tableContext.set(null)
     if (widget) widget.tableCommand(view, action, r, c)
     return
   }
@@ -279,9 +309,18 @@ function command(action,value) {
     return
   }
   focusEditor()
+  if (action === 'cut') {
+    // The host confirms only after writing to the clipboard. The editor
+    // selection may have changed while the flyout was open.
+    const { from, to } = view.state.selection.main
+    if (from < to && view.state.sliceDoc(from, to) === value)
+      view.dispatch({ ...view.state.replaceSelection(''), userEvent: 'delete.cut' })
+    return
+  }
   if (action === 'paste') {
-    if (typeof value === 'string' && value.includes('\r\n')) settings.crlf = true
-    view.dispatch(view.state.replaceSelection(value))
+    if (typeof value !== 'string' || !value) return
+    if (value.includes('\r\n')) settings.crlf = true
+    view.dispatch({ ...view.state.replaceSelection(value), userEvent: 'input.paste' })
     return
   }
   run(view,action,value)
@@ -431,9 +470,24 @@ const mathMenu = makeMenu($('#mathmenu'), () => [mathGroup], $('[data-panel=math
 page.addEventListener('contextmenu', e => {
   if (mode.value === 'preview') return
   if (e.target.closest('input,select,textarea,button,a')) return
+  if (nativeContextMenu && e.target.closest('.live-code')) return
   e.preventDefault()
-  if (!e.target.closest('.live-table')) tableContext.widget = null
+  if (!e.target.closest('.live-table')) tableContext.set(null)
   for (const p of document.querySelectorAll('.panel')) if (!menus.some(m => m.el === p)) p.hidden = true
+  if (nativeContextMenu) {
+    // The XAML flyout sits above both the WebView and the drawing layer.
+    for (const menu of menus) menu.close()
+    lastPress = null
+    let selection = ''
+    if (!tableContext.widget) {
+      clearGap()
+      placeCaret(e, editor.getBoundingClientRect(), true)
+      const { from, to } = view.state.selection.main
+      selection = view.state.sliceDoc(from, to)
+    }
+    send('contextMenu', { x:e.clientX, y:e.clientY, selection, tableRow:tableContext.widget ? tableContext.r : -1 })
+    return
+  }
   contextMenu.open(e.clientX, e.clientY)
 })
 document.addEventListener('mousedown', e => {
@@ -494,6 +548,24 @@ document.addEventListener('keydown', e => {
   }
 }, true)
 document.addEventListener('paste', e => {
+  const td = e.target.closest('.live-table :is(td,th)')
+  if (td) {
+    e.preventDefault()
+    e.stopPropagation()
+    const widget = td.closest('.live-table').__widget
+    tableContext.set(td, widget.caretOffset(td, true))
+    const file = [...e.clipboardData.files].find(f => f.type.startsWith('image/'))
+    const text = e.clipboardData.getData('text/plain')
+    if (file) {
+      clipboardImage(file).then(data => {
+        if (td.isConnected && td.closest('.live-table') === tableContext.dom &&
+            +td.dataset.r === tableContext.r && +td.dataset.c === tableContext.c)
+          command('tableImage', data)
+      }).catch(error => send('error', {task:'paste', error:error.message}))
+    } else if (text) widget.insert(view, text)
+    else send('image', {table:true})
+    return
+  }
   if (e.clipboardData.files.length && e.clipboardData.files[0].type.startsWith('image/')) {
     e.preventDefault()
     const rect = paper.getBoundingClientRect()
@@ -504,12 +576,12 @@ document.addEventListener('paste', e => {
 }, true)
 function geometry(data) {
   zoom = data.zoom || 1
-  $('#scale').textContent = Math.round(zoom*100)+'%'
   appearance({ zoom })
+  if (data.cornerInset != null) scroll.style.setProperty('--corner-inset', data.cornerInset + 'px')
   contentWidth = data.right
   contentBottom = data.bottom
   paper.style.minWidth = contentWidth + 'px'
-  page.style.minHeight = `max(${contentBottom - 128}px, calc((100vh - 70px) / var(--zoom) - 128px))`
+  page.style.setProperty('--content-bottom', contentBottom + 'px')
   editor.style.maxWidth = preview.style.maxWidth = Math.max(80, scroll.clientWidth/zoom - 102) + 'px'
   if (data.x != null) scroll.scrollTo(data.x, data.y)
   layout()
@@ -528,6 +600,8 @@ function zoomAt(value, y) {
 
 function load(data) {
   initialized = false
+  tableContext.set(null)
+  nativeContextMenu = data.nativeContextMenu === true
   view?.destroy()
   view = null
   mode.value = 'live'
@@ -537,10 +611,12 @@ function load(data) {
   blank = null
   lastPress = null
   const imported = data.html != null ? fromHTML(data.html) : null
-  const raw = imported ? imported.text : data.text
+  const original = imported ? imported.text : data.text
+  const raw = loadImages(original, imported?.tableImages ?? data.settings?.tableImages, !!imported)
   title.value = data.title
   $('time').textContent = data.date
   settings = {font:'微软雅黑', size:20, ...data.settings}
+  delete settings.tableImages
   $('[data-action=wrap]').setAttribute('aria-checked',settings.wrap !== false)
   if (settings.ruled == null) settings.ruled = true
   page.classList.toggle('unruled', settings.ruled === false)
@@ -556,7 +632,7 @@ function load(data) {
   }
   initialized = true
   if (imported?.layer) send('layer',{layer:imported.layer})
-  if (imported) changed()
+  if (imported || raw !== original) changed()
   send('ready')
   requestAnimationFrame(() => scroll.scrollTo(data.x, data.y))
 }
@@ -578,7 +654,6 @@ async function receive({data}) {
       }
     }
   } catch (e) {
-    $('#message').textContent = '操作未完成：' + e.message
     send('error', { error: String(e.message), task:data.type })
   }
 }

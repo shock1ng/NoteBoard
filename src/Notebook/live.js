@@ -1,13 +1,27 @@
 import { StateField, StateEffect } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
-import { undo, redo } from '@codemirror/commands'
+import { undo, redo, isolateHistory } from '@codemirror/commands'
 import { render, diagrams } from './markdown.js'
+import { cellText, fillCell, imageSource, imageWidth } from './table-images.js'
 
 export const refresh = StateEffect.define()
-// The table widget under the pointer, so the context menu can offer row/column
-// commands for the exact cell that was right-clicked.
-export const tableContext = { widget: null, r: 0, c: 0 }
+// Track the DOM island, not a widget instance: every document edit can replace
+// the widget, and the native file picker temporarily takes keyboard focus.
+export const tableContext = {
+  dom: null, r: 0, c: 0, offset: 0,
+  get widget() { return this.dom?.isConnected ? this.dom.__widget : null },
+  set(td, offset) {
+    const active = !!this.dom
+    this.dom = td?.closest('.live-table') ?? null
+    if (td) {
+      this.r = +td.dataset.r
+      this.c = +td.dataset.c
+      this.offset = offset
+    }
+    if (active !== !!this.dom) window.chrome?.webview?.postMessage({ type:'tableFocus', active:!!this.dom })
+  }
+}
 export const editMode = StateField.define({
   create: () => 'live',
   update: (current, tr) => tr.effects.find(e => e.is(refresh))?.value ?? current
@@ -62,24 +76,29 @@ class Check extends WidgetType {
   }
 }
 
-// Split one markdown table row into trimmed cell sources, honouring escaped
-// pipes and inline code spans. The optional outer pipes are dropped first.
-function splitRow(line) {
-  let s = line.trim()
-  if (s.startsWith('|')) s = s.slice(1)
-  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1)
+// Scan the same unescaped delimiters as the GFM parser. Even || and |  |
+// have an exact insertion point; searching for cell text cannot locate them.
+function rowCells(line, base = 0) {
   const cells = []
-  let cur = '', tick = 0
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i]
-    if (ch === '\\' && s[i + 1] === '|') { cur += '\\|'; i++; continue }
-    if (ch === '`') { let n = 1; while (s[i + n] === '`') n++; tick = tick === n ? 0 : n; cur += '`'.repeat(n); i += n - 1; continue }
-    if (ch === '|' && !tick) { cells.push(cur.trim()); cur = '' }
-    else cur += ch
+  const first = line.search(/\S/)
+  let start = line[first] === '|' ? first + 1 : 0
+  function add(end) {
+    const part = line.slice(start, end)
+    const raw = part.trim()
+    const padding = raw ? part.length - part.trimStart().length : Math.floor(part.length / 2)
+    const from = base + start + padding
+    cells.push({ raw, from, to:from + raw.length, openLeft:start === 0, openRight:end === line.length })
   }
-  cells.push(cur.trim())
+  for (let i = start; i < line.length; i++) {
+    if (line[i] === '\\') { i++; continue }
+    if (line[i] !== '|') continue
+    add(i)
+    start = i + 1
+  }
+  if (line.slice(start).trim() || !cells.length) add(line.length)
   return cells
 }
+const splitRow = line => rowCells(line).map(cell => cell.raw)
 
 // Map every rendered cell back to its exact source range so an edit inside one
 // cell rewrites only that cell's markdown, never the whole table.
@@ -97,20 +116,20 @@ function tableModel(raw, base) {
     const text = lines[li]
     if (li === 1) { lineStart += text.length + 1; continue }
     const r = li === 0 ? 0 : li - 1
-    const parts = splitRow(text)
-    let cursor = 0
+    const parts = rowCells(text, lineStart)
     for (let c = 0; c < parts.length; c++) {
-      const src = parts[c]
-      const rel = src ? text.indexOf(src, cursor) : -1
-      const from = lineStart + (rel < 0 ? 0 : rel)
-      cells.push({ r, c, head: li === 0, raw: src, align: aligns[c] || '',
-        from, to: from + src.length, valid: rel >= 0 })
-      if (rel >= 0) cursor = rel + src.length
+      cells.push({ r, c, head: li === 0, align: aligns[c] || '', ...parts[c], last:c === parts.length - 1 })
       cols = Math.max(cols, c + 1)
     }
     lineStart += text.length + 1
   }
   return { cells, cols, rows: lines.length - 1, rowText: lines }
+}
+
+function normalizeCell(text, trimEnd = true) {
+  text = text.replace(/\u00a0/g,' ').replace(/[\r\n]+/g,' ').trimStart()
+  return (trimEnd ? text.trimEnd() : text)
+    .replace(/(\\*)\|/g, (all, slashes) => slashes.length % 2 ? all : slashes + '\\|')
 }
 
 function cellHTML(cell) {
@@ -163,45 +182,46 @@ class LiveTable extends WidgetType {
   cellAt(r, c) { return this.model.cells.find(x => x.r === r && x.c === c) }
   cellByKey(key) { const [r, c] = key.split(':').map(Number); return this.cellAt(r, c) }
   keyOf(td) { return td.dataset.r + ':' + td.dataset.c }
-  caretOffset(td) {
+  caretOffset(td, source = false) {
     const sel = window.getSelection()
-    if (!sel.rangeCount || !td.contains(sel.anchorNode)) return 0
-    const range = sel.getRangeAt(0).cloneRange()
+    if (!sel.rangeCount || !td.contains(sel.focusNode)) return cellText(td).length
+    const range = document.createRange()
     range.selectNodeContents(td)
-    range.setEnd(sel.anchorNode, sel.anchorOffset)
-    return range.toString().length
+    range.setEnd(sel.focusNode, sel.focusOffset)
+    const text = cellText(range.cloneContents())
+    return (source ? normalizeCell(text, false) : text).length
   }
   placeCaret(td, offset) {
-    const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT)
-    let node, last = null, remaining = offset
-    while ((node = walker.nextNode())) {
-      last = node
-      if (remaining <= node.nodeValue.length) {
-        const range = document.createRange()
-        range.setStart(node, remaining); range.collapse(true)
-        const sel = window.getSelection()
-        sel.removeAllRanges()
-        sel.addRange(range)
-        // Setting the selection inside a nested editable moves focus to the
-        // outer editor; pull it back so the cell keeps receiving input.
-        td.focus({ preventScroll: true })
-        return
-      }
-      remaining -= node.nodeValue.length
-    }
+    td.focus({ preventScroll:true })
     const range = document.createRange()
-    if (last) { range.setStart(last, last.nodeValue.length) } else { range.setStart(td, 0) }
+    range.selectNodeContents(td)
+    range.collapse(false)
+    for (const node of td.childNodes) {
+      const size = cellText(node).length
+      if (offset <= size) {
+        if (node.nodeType === Node.TEXT_NODE) range.setStart(node, Math.max(0, offset))
+        else if (offset === 0) range.setStartBefore(node)
+        else range.setStartAfter(node)
+        break
+      }
+      offset -= size
+    }
     range.collapse(true)
-    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range)
-    td.focus({ preventScroll: true })
+    const sel = window.getSelection()
+    sel.removeAllRanges(); sel.addRange(range)
+    tableContext.set(td, this.caretOffset(td, true))
   }
   focusCell(view, td, offset) {
     if (!td) return
+    if (this.composing && document.activeElement !== td) {
+      // Chromium finishes the IME session on blur. Repainting the old cell
+      // first would discard its composition and suppress compositionend.
+      document.activeElement.blur()
+      if (this.dom.__widget !== this) return this.dom.__widget.focusCell(view, td, offset)
+    }
     this.focused = this.keyOf(td)
     this.render(view)
-    const fresh = this.dom.querySelector(`[data-r="${td.dataset.r}"][data-c="${td.dataset.c}"]`) || td
-    fresh.focus({ preventScroll: true })
-    this.placeCaret(fresh, offset == null ? fresh.textContent.length : offset)
+    this.placeCaret(td, offset ?? cellText(td).length)
   }
   caretFromPoint(event, td) {
     let node = null, offset = 0
@@ -212,27 +232,69 @@ class LiveTable extends WidgetType {
       const pos = document.caretPositionFromPoint(event.clientX, event.clientY)
       if (pos) { node = pos.offsetNode; offset = pos.offset }
     }
-    if (!node || !td.contains(node)) return td.textContent.length
+    if (!node || !td.contains(node)) return cellText(td).length
     const range = document.createRange()
     range.selectNodeContents(td)
     range.setEnd(node, offset)
-    return range.toString().length
+    return cellText(range.cloneContents()).length
   }
   commit(view, td) {
     if (!td || this.composing) return
     const cell = this.cellByKey(this.keyOf(td))
-    if (!cell || !cell.valid) return
-    const text = td.textContent.replace(/\r/g, '').replace(/\n/g, ' ')
-      .replace(/\\?\|/g, '\\|')
-    if (text === cell.raw) return
-    const caret = this.caretOffset(td)
-    const pos = Math.min(cell.from + caret, cell.from + text.length)
+    if (!cell) return
+    const text = normalizeCell(cellText(td))
+    const caret = this.caretOffset(td, true)
+    tableContext.set(td, caret)
+    if (text !== cell.raw) this.write(view, cell, text, caret, 'input.type')
+  }
+  write(view, cell, text, caret, userEvent) {
+    // Without outer pipes, clearing an edge cell would turn its neighbour's
+    // separator into the table boundary, dropping a column or the whole table.
+    const left = !text && cell.openLeft ? '|' : ''
+    const right = !text && cell.openRight ? '|' : ''
+    const pad = text.endsWith('\\') && view.state.sliceDoc(cell.to, cell.to + 1) === '|' ? ' ' : ''
     view.dispatch({
-      changes: { from: cell.from, to: cell.to, insert: text },
-      selection: { anchor: pos },
-      userEvent: 'input.type'
+      changes: { from: cell.from, to: cell.to, insert: left + text + pad + right },
+      selection: { anchor: cell.from + left.length + Math.min(caret, text.length) },
+      annotations: userEvent !== 'input.type' || (cell.raw.match(/nbimg:/g)?.length ?? 0) !== (text.match(/nbimg:/g)?.length ?? 0)
+        ? isolateHistory.of('full') : undefined,
+      userEvent
     })
-    this.pending = { key: this.keyOf(td), offset: caret }
+  }
+  insert(view, value) {
+    const { r, c, offset } = tableContext
+    const td = this.dom.querySelector('[data-r="'+r+'"][data-c="'+c+'"]')
+    if (!td) return
+    if (document.activeElement !== td || !td.classList.contains('cell-source')) this.focusCell(view, td, offset)
+    this.exec('insertText', value.replace(/[\r\n]+/g, ' '))
+  }
+  insertImage(view, id) {
+    const { r, c, offset } = tableContext
+    const cell = this.cellAt(r, c)
+    if (!cell) return
+    const td = this.dom.firstElementChild.rows[r].cells[c]
+    const pos = td === document.activeElement ? this.caretOffset(td, true) : offset
+    const at = Math.min(cell.raw.length, pos)
+    const picture = imageSource(id, imageWidth(Math.min(200, td.clientWidth - 32)))
+    this.focused = this.keyOf(td)
+    this.pending = {key:this.focused, offset:at + picture.length}
+    this.write(view, cell, cell.raw.slice(0, at) + picture + cell.raw.slice(at), this.pending.offset, 'input.paste')
+  }
+  changePicture(view, frame, value) {
+    const td = frame.closest('td,th')
+    const cell = this.cellByKey(this.keyOf(td))
+    const pictures = [...td.querySelectorAll('.cell-picture')]
+    let at = 0
+    for (const img of pictures) {
+      at = cell.raw.indexOf(img.dataset.source, at)
+      if (at < 0) return
+      if (img === frame) break
+      at += img.dataset.source.length
+    }
+    const text = cell.raw.slice(0, at) + value + cell.raw.slice(at + frame.dataset.source.length)
+    this.focused = this.keyOf(td)
+    this.pending = { key:this.focused, offset:at + value.length }
+    this.write(view, cell, text, this.pending.offset, value ? 'resize' : 'delete')
   }
   // Run a native editing command inside the focused cell so the browser keeps
   // the caret and fires an input event that commits the change to the source.
@@ -267,6 +329,7 @@ class LiveTable extends WidgetType {
     this.pending = { key: this.model.rows + ':0', offset: 0 }
     view.dispatch({
       changes: { from: insertAt, insert: '\n' + blank },
+      annotations: isolateHistory.of('full'),
       selection: { anchor: insertAt + 1 },
       userEvent: 'input.type'
     })
@@ -277,6 +340,7 @@ class LiveTable extends WidgetType {
     const text = rows.join('\n')
     view.dispatch({
       changes: { from: this.from, to: this.from + this.raw.length, insert: text },
+      annotations: isolateHistory.of('full'),
       selection: { anchor: this.from },
       userEvent: 'input.type'
     })
@@ -287,10 +351,6 @@ class LiveTable extends WidgetType {
     const lines = this.raw.split('\n')
     if (lines.length < 2) return
     const cols = this.model.cols
-    const aligns = splitRow(lines[1]).map(s => {
-      const l = s.startsWith(':'), rt = s.endsWith(':')
-      return l && rt ? ':---:' : rt ? '---:' : l ? ':---' : '---'
-    })
     const bodyLine = r === 0 ? null : r + 1
     const blankRow = '|' + '  |'.repeat(cols)
     if (action === 'rowAbove' || action === 'rowBelow') {
@@ -302,7 +362,6 @@ class LiveTable extends WidgetType {
     if (action === 'rowDelete') {
       if (bodyLine == null) return
       lines.splice(bodyLine, 1)
-      if (lines.length <= 2) { this.rewrite(view, lines); return }
       this.rewrite(view, lines)
       return
     }
@@ -311,7 +370,7 @@ class LiveTable extends WidgetType {
       const next = lines.map((line, i) => {
         const cells = splitRow(line)
         if (i === 1) { cells.splice(at, 0, '---'); return '|' + cells.join('|') + '|' }
-        cells.splice(at, 0, i === 0 ? ' ' : ' ')
+        cells.splice(at, 0, ' ')
         return '|' + cells.join('|') + '|'
       })
       this.rewrite(view, next)
@@ -320,7 +379,7 @@ class LiveTable extends WidgetType {
     if (action === 'colDelete') {
       if (cols <= 1) {
         view.dispatch({ changes: { from: this.from, to: this.from + this.raw.length, insert: '' },
-          selection: { anchor: this.from }, userEvent: 'input.type' })
+          selection: { anchor: this.from }, annotations: isolateHistory.of('full'), userEvent: 'input.type' })
         return
       }
       const next = lines.map((line, i) => {
@@ -338,60 +397,44 @@ class LiveTable extends WidgetType {
     this.rendering = true
     dom.__raw = this.raw
     dom.__row = this.row
-    const active = this.focused
-    // Keep the focused cell's live DOM node so typing does not reset the caret.
-    const oldTable = dom.querySelector('table')
-    const keep = {}
-    let keepCaret = null
-    if (oldTable && active) {
-      const [ar, ac] = active.split(':')
-      const node = oldTable.querySelector(`[data-r="${ar}"][data-c="${ac}"]`)
-      if (node && node.classList.contains('cell-source')) {
-        keep[active] = node
-        if (dom.contains(document.activeElement) && node.contains(window.getSelection().anchorNode))
-          keepCaret = this.caretOffset(node)
-      }
-    }
-    const table = document.createElement('table')
-    const thead = document.createElement('thead'), tbody = document.createElement('tbody')
-    const rowEls = []
+    // Never detach a focused contenteditable while the browser is typing. A
+    // replacement loses IME composition, selection and not-yet-internal spaces.
+    const table = dom.firstElementChild
+    const head = table.tHead, body = table.tBodies[0]
+    while (body.rows.length > this.model.rows - 1) body.deleteRow(-1)
+    let tr
     for (const cell of this.model.cells) {
-      let tr = rowEls[cell.r]
-      if (!tr) {
-        tr = document.createElement('tr')
-        rowEls[cell.r] = tr
-        ;(cell.head ? thead : tbody).append(tr)
+      if (cell.c === 0) {
+        const group = cell.head ? head : body
+        tr = group.rows[Math.max(0, cell.r - 1)] || group.insertRow()
       }
-      const editing = active === cell.r + ':' + cell.c
-      const key = cell.r + ':' + cell.c
-      let td = keep[key]
-      if (td && td.textContent !== cell.raw) td = null
+      let td = tr.cells[cell.c]
       if (!td) {
         td = document.createElement(cell.head ? 'th' : 'td')
         td.dataset.r = cell.r; td.dataset.c = cell.c
-        if (cell.align) td.style.textAlign = cell.align
-        td.setAttribute('contenteditable', 'true')
-        td.setAttribute('spellcheck', 'false')
-        td.setAttribute('tabindex', '0')
-        if (editing) { td.classList.add('cell-source'); td.textContent = cell.raw }
-        else td.innerHTML = cellHTML(cell)
+        td.contentEditable = 'true'
+        td.spellcheck = false
+        td.tabIndex = 0
+        tr.append(td)
       }
-      tr.append(td)
+      const editing = this.focused === this.keyOf(td)
+      const wasEditing = td.classList.contains('cell-source')
+      if (editing !== wasEditing || td.__raw !== cell.raw) {
+        const sameInput = editing && wasEditing && normalizeCell(cellText(td)) === cell.raw
+        if (!sameInput || this.pending) fillCell(td, cell.raw, editing, editing ? '' : cellHTML(cell))
+        td.__raw = cell.raw
+        td.classList.toggle('cell-source', editing)
+      }
+      td.style.textAlign = cell.align
+      if (cell.last) while (tr.cells.length > cell.c + 1) tr.deleteCell(-1)
     }
-    table.append(thead, tbody)
-    dom.replaceChildren()
-    dom.append(table)
     this.resize(view)
-    if (keep[active] && keepCaret != null && !this.pending) {
-      const td = keep[active]
-      td.focus({ preventScroll: true })
-      this.placeCaret(td, keepCaret)
-    }
     if (this.pending) {
       const { key, offset } = this.pending
       this.pending = null
-      const td = dom.querySelector(`[data-r="${key.split(':')[0]}"][data-c="${key.split(':')[1]}"]`)
-      if (td) { td.focus({ preventScroll: true }); this.placeCaret(td, offset) }
+      const [r, c] = key.split(':')
+      const td = table.rows[r]?.cells[c]
+      if (td) this.placeCaret(td, offset)
     }
     this.rendering = false
   }
@@ -408,21 +451,55 @@ class LiveTable extends WidgetType {
     // Handlers delegate to the live widget instance stored on the element, so
     // they keep working after CodeMirror swaps in a fresh instance on edit.
     const self = () => dom.__widget || this
+    dom.addEventListener('load', e => { if (e.target.matches('img')) self().resize(view) }, true)
+    dom.addEventListener('pointerdown', event => {
+      const handle = event.target.closest('.cell-resize')
+      if (!handle || event.button) return
+      event.preventDefault()
+      const frame = handle.closest('.cell-picture')
+      const rect = frame.getBoundingClientRect()
+      const zoom = rect.width / frame.offsetWidth || 1
+      const start = frame.style.width
+      handle.setPointerCapture(event.pointerId)
+      frame.classList.add('resizing')
+      handle.onpointermove = move => {
+        if (move.pointerId !== event.pointerId) return
+        const dx = move.clientX - event.clientX, dy = move.clientY - event.clientY
+        const delta = (Math.abs(dx) >= Math.abs(dy) ? dx : dy * rect.width / Math.max(1,rect.height)) / zoom
+        frame.style.width = imageWidth(rect.width / zoom + delta) + 'px'
+        self().resize(view)
+      }
+      handle.onlostpointercapture = handle.onpointerup = handle.onpointercancel = end => {
+        handle.onpointermove = handle.onpointerup = handle.onlostpointercapture = handle.onpointercancel = null
+        frame.classList.remove('resizing')
+        if (end.type !== 'pointerup') frame.style.width = start
+        if (frame.style.width !== start)
+          self().changePicture(view, frame, imageSource(frame.dataset.id, parseInt(frame.style.width)))
+        else self().resize(view)
+      }
+    })
+    dom.addEventListener('click', event => {
+      if (event.target.closest('.cell-remove'))
+        self().changePicture(view, event.target.closest('.cell-picture'), '')
+    })
     dom.addEventListener('mousedown', event => {
       const td = event.target.closest('td,th')
       if (!td || !dom.contains(td)) return
       const w = self()
+      if (event.target.closest('button')) { event.preventDefault(); return }
+      if (event.button === 2 && td === document.activeElement && !window.getSelection().isCollapsed) {
+        event.preventDefault()
+        return
+      }
+      if (td === document.activeElement && !event.button && !event.target.closest('.cell-picture')) return
       const offset = w.caretFromPoint(event, td)
       event.preventDefault()
       w.focusCell(view, td, offset)
     })
     dom.addEventListener('contextmenu', event => {
       const td = event.target.closest('td,th')
-      if (!td || !dom.contains(td)) { tableContext.widget = null; return }
-      const w = self()
-      tableContext.widget = w
-      tableContext.r = +td.dataset.r
-      tableContext.c = +td.dataset.c
+      if (!td || !dom.contains(td)) { tableContext.set(null); return }
+      tableContext.set(td, self().caretOffset(td, true))
     })
     dom.addEventListener('input', event => {
       const td = event.target.closest('td,th')
@@ -439,19 +516,20 @@ class LiveTable extends WidgetType {
       const td = event.target.closest('td,th')
       if (!td || !dom.contains(td)) return
       const w = self()
+      if (event.isComposing || w.composing || event.keyCode === 229) return
       const mod = event.ctrlKey || event.metaKey
       const key = event.key
       const stop = () => { event.preventDefault(); event.stopPropagation() }
       if (mod && !event.altKey && key.toLowerCase() === 'z') {
         stop()
         w.pending = { key: w.keyOf(td), offset: w.caretOffset(td) }
-        if (event.shiftKey) redo(view); else undo(view)
+        if (!(event.shiftKey ? redo(view) : undo(view))) w.pending = null
         return
       }
       if (mod && !event.altKey && key.toLowerCase() === 'y') {
         stop()
         w.pending = { key: w.keyOf(td), offset: w.caretOffset(td) }
-        redo(view)
+        if (!redo(view)) w.pending = null
         return
       }
       if (mod && key.toLowerCase() === 'a') { stop(); w.selectAll(td); return }
@@ -471,6 +549,7 @@ class LiveTable extends WidgetType {
       } else if (key === 'Escape') {
         event.preventDefault(); event.stopPropagation()
         w.focused = null
+        tableContext.set(null)
         const cell = w.cellByKey(w.keyOf(td))
         w.render(view)
         view.dispatch({ selection: { anchor: cell ? cell.from : w.from } })
@@ -483,7 +562,14 @@ class LiveTable extends WidgetType {
     })
     dom.addEventListener('focusout', event => {
       const w = self()
+      if (w.composing && !w.rendering) {
+        w.composing = false
+        w.commit(view, event.target.closest('td,th'))
+      }
       if (w.rendering || dom.contains(event.relatedTarget)) return
+      if (tableContext.dom === dom && event.target.classList.contains('cell-source') &&
+          event.target.contains(window.getSelection().focusNode))
+        tableContext.offset = w.caretOffset(event.target, true)
       // The focused cell can be replaced during a commit; only leave source
       // mode once focus has genuinely settled outside the table.
       setTimeout(() => {
@@ -498,6 +584,9 @@ class LiveTable extends WidgetType {
   toDOM(view) {
     const dom = document.createElement('div')
     dom.className = 'widget prose live-table'
+    const table = document.createElement('table')
+    table.createTHead(); table.createTBody()
+    dom.append(table)
     // A non-editable island keeps each cell's focus and caret from bubbling up
     // to the editor's own contenteditable surface.
     dom.setAttribute('contenteditable', 'false')

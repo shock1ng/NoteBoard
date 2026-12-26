@@ -4,15 +4,18 @@ using Stream = System.IO.Stream;
 using IOException = System.IO.IOException;
 using Path = System.IO.Path;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.Web.WebView2.Core;
 using Windows.ApplicationModel;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Data.Json;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Media;
 using WebView2 = Microsoft.UI.Xaml.Controls.WebView2;
 
@@ -25,7 +28,9 @@ namespace JohnnyboardPdf
         private string documentText = "";
         private JsonObject documentSettings = new JsonObject();
         private bool hasBody, syncingDocument, webUndo, webRedo, webHistory;
+        private bool tableActive;
         private bool bookUnavailable;
+        private MenuFlyout bookContextMenu;
         private readonly TaskCompletionSource<bool> bookReady = new TaskCompletionSource<bool>();
         private TaskCompletionSource<bool> bookFlush;
         private int flushId;
@@ -35,6 +40,21 @@ namespace JohnnyboardPdf
         private Stream exportStream;
         private AnnotatedPdfExporter.NotebookPages exportPages;
         internal event EventHandler<string> BookCommand;
+        internal event EventHandler BookInfoChanged;
+        internal string BookStats { get; private set; } = "";
+        internal int BookZoomPercent { get; private set; } = 100;
+        private double bookCornerInset;
+
+        internal void SetBookCornerInset(double inset)
+        {
+            if (book == null || bookCornerInset == inset) return;
+            bookCornerInset = inset;
+            Notice.Margin = new Thickness(14, 14, 14, 14 + inset);
+            if (!bookReady.Task.IsCompleted || bookUnavailable) return;
+            var msg = BookGeometry(false);
+            msg["type"] = Str("layout");
+            Post(msg);
+        }
 
         private void ConfigureBook(string markdown, bool previewOnly)
         {
@@ -60,7 +80,7 @@ namespace JohnnyboardPdf
             RenderAll();
             Paper.Visibility = Visibility.Collapsed;
             DocumentHost.Visibility = Visibility.Visible;
-            FocusHost.Margin = new Thickness(0, 44, 0, 26);
+            FocusHost.Margin = new Thickness(0, 44, 0, 0);
             book = new WebView2();
             DocumentHost.Children.Add(book);
             SetTool(Tool.Pan);
@@ -87,7 +107,6 @@ namespace JohnnyboardPdf
                 core.NavigationStarting += (s, e) => e.Cancel = e.Uri != BookUrl;
                 core.NewWindowRequested += (s, e) => e.Handled = true;
                 core.WebMessageReceived += BookMessage;
-                core.ContextMenuRequested += BookContextMenuRequested;
                 core.ProcessFailed += (s, e) => BookFailure("正文进程已关闭，请保存后重新打开笔记。");
                 core.NavigationCompleted += (s, e) =>
                 {
@@ -112,36 +131,118 @@ namespace JohnnyboardPdf
         {
             var previous = book;
             book = null;
+            tableActive = false;
+            bookContextMenu?.Hide();
+            bookContextMenu = null;
             if (previous == null) return;
             bookReady.TrySetResult(false);
             bookFlush?.TrySetResult(false);
             if (previous.CoreWebView2 != null) previous.CoreWebView2.WebMessageReceived -= BookMessage;
-            if (previous.CoreWebView2 != null) previous.CoreWebView2.ContextMenuRequested -= BookContextMenuRequested;
             previous.Close();
         }
 
-        // While a typing tool lets the pointer fall through to the document, a
-        // right-click never reaches the viewport. Claim it here only when it
-        // lands on a canvas object, so left-click typing and the document's own
-        // menu keep working exactly as before.
-        private void BookContextMenuRequested(CoreWebView2 sender, CoreWebView2ContextMenuRequestedEventArgs args)
+        // The page identifies editor and table clicks; the XAML popup sits above
+        // the drawing layer. Clicks on the strokes themselves go to BeginObjectMenu.
+        private void ShowBookContextMenu(Point anchor, string selection, int tableRow)
         {
-            if (!ready || book == null || capturedPointer.HasValue)
-                return;
-            Point anchor;
+            HideObjectMenu();
+            bookContextMenu?.Hide();
+            Select(-1);
+            var menu = new MenuFlyout { Placement = FlyoutPlacementMode.Bottom };
+            MenuFlyoutItem Item(string text, string action, string value = "", string shortcut = "", bool enabled = true)
+            {
+                var item = new MenuFlyoutItem
+                {
+                    Text = text,
+                    IsEnabled = enabled,
+                    KeyboardAcceleratorTextOverride = shortcut
+                };
+                item.Click += (sender, args) =>
+                {
+                    if (action == "cut" || action == "copy")
+                        CopyBookSelection(selection, action == "cut");
+                    else if (action == "paste")
+                        _ = PasteAsync(pendingNotebookClick, tableRow >= 0);
+                    else
+                        SendBookCommand(action, value);
+                };
+                return item;
+            }
+            MenuFlyoutSubItem Group(string text, params MenuFlyoutItem[] items)
+            {
+                var group = new MenuFlyoutSubItem { Text = text };
+                foreach (var item in items)
+                    group.Items.Add(item);
+                return group;
+            }
+
+            if (tableRow >= 0)
+            {
+                menu.Items.Add(Item("插入图片…", "chooseImage"));
+                menu.Items.Add(Item("粘贴", "paste", shortcut: "Ctrl+V"));
+                menu.Items.Add(new MenuFlyoutSeparator());
+                menu.Items.Add(Item("在上方插入行", "rowAbove"));
+                menu.Items.Add(Item("在下方插入行", "rowBelow"));
+                menu.Items.Add(Item("删除行", "rowDelete", enabled: tableRow > 0));
+                menu.Items.Add(new MenuFlyoutSeparator());
+                menu.Items.Add(Item("在左侧插入列", "colLeft"));
+                menu.Items.Add(Item("在右侧插入列", "colRight"));
+                menu.Items.Add(Item("删除列", "colDelete"));
+            }
+            else
+            {
+                menu.Items.Add(Item("剪切", "cut", shortcut: "Ctrl+X", enabled: selection.Length > 0));
+                menu.Items.Add(Item("复制", "copy", shortcut: "Ctrl+C", enabled: selection.Length > 0));
+                menu.Items.Add(Item("粘贴", "paste", shortcut: "Ctrl+V"));
+                menu.Items.Add(new MenuFlyoutSeparator());
+                var headings = new MenuFlyoutSubItem { Text = "标题" };
+                const string levels = "一二三四五";
+                for (int i = 0; i < levels.Length; i++)
+                    headings.Items.Add(Item(levels[i] + "级标题", "heading", new string('#', i + 1)));
+                menu.Items.Add(headings);
+            }
+            menu.Items.Add(new MenuFlyoutSeparator());
+
+            var insert = Group("插入",
+                Item("链接", "link", shortcut: "Ctrl+K"),
+                Item("脚注", "footnote"),
+                Item("分隔线", "rule"),
+                Item("日期和时间", "date", shortcut: "F5"));
+            if (tableRow < 0) insert.Items.Insert(0, Item("插入图片…", "chooseImage"));
+            menu.Items.Add(insert);
+            menu.Items.Add(Group("代码与公式",
+                Item("Mermaid 图表", "diagram")));
+            menu.Items.Add(Group("文字样式",
+                Item("上标", "sup"),
+                Item("下标", "sub")));
+            menu.Items.Add(Group("文档",
+                Item("文档目录", "toc"),
+                Item("转到行…", "goto", shortcut: "Ctrl+G"),
+                Item("查找和替换", "find", shortcut: "Ctrl+F")));
+
+            bookContextMenu = menu;
+            menu.Closed += (sender, args) =>
+            {
+                if (bookContextMenu == menu)
+                    bookContextMenu = null;
+            };
+            if (Viewport.XamlRoot != null)
+                menu.XamlRoot = Viewport.XamlRoot;
+            menu.ShowAt(Viewport, new FlyoutShowOptions { Position = anchor });
+        }
+
+        private void CopyBookSelection(string selection, bool cut)
+        {
+            if (selection.Length == 0) return;
             try
             {
-                anchor = book.TransformToVisual(Viewport).TransformPoint(args.Location);
+                var content = new DataPackage();
+                content.SetText(selection);
+                Clipboard.SetContent(content);
+                if (cut) SendBookCommand("cut", selection);
+                else book?.Focus(FocusState.Programmatic);
             }
-            catch (ArgumentException)
-            {
-                return;
-            }
-            Point location = World(anchor);
-            if (FindObject(location, false) < 0)
-                return;
-            args.Handled = true;
-            ShowObjectMenu(location, anchor);
+            catch (Exception) { ShowNotice("无法写入剪贴板，请重试。"); }
         }
 
         private static JsonValue Str(string value) => JsonValue.CreateStringValue(value ?? "");
@@ -172,20 +273,31 @@ namespace JohnnyboardPdf
         {
             if (book == null) return;
             bool typing = tool == Tool.Pan || tool == Tool.Text;
+            if (!typing) LeaveTable();
             Viewport.Background = typing ? null : new SolidColorBrush(Colors.Transparent);
             Scene.IsHitTestVisible = typing;
-            Preview.IsHitTestVisible = false;
+            Preview.IsHitTestVisible = typing;
             webHistory = typing;
+        }
+
+        // Native flyouts, the toolbar and the picker temporarily take focus
+        // away from WebView2. Only an actual canvas action leaves the cell.
+        private void LeaveTable()
+        {
+            if (!tableActive) return;
+            tableActive = false;
+            Post(new JsonObject { ["type"] = Str("command"), ["action"] = Str("leaveTable") });
         }
 
         private JsonObject BookGeometry(bool scroll, bool export = false)
         {
             double right = 0, bottom = 0;
+            double padding = export ? 24 : Math.Max(24, bookCornerInset / notebookZoom);
             foreach (var obj in objects)
             {
                 var bounds = CapacityBounds(obj);
                 right = Math.Max(right, bounds.Right + 12);
-                bottom = Math.Max(bottom, bounds.Bottom + 24);
+                bottom = Math.Max(bottom, bounds.Bottom + padding);
             }
             if (!export)
             {
@@ -197,6 +309,7 @@ namespace JohnnyboardPdf
                 }
             }
             var msg = new JsonObject { ["right"] = Num(right), ["bottom"] = Num(bottom), ["zoom"] = Num(notebookZoom) };
+            if (!export) msg["cornerInset"] = Num(bookCornerInset);
             if (scroll) { msg["x"] = Num(-camera.X); msg["y"] = Num(-camera.Y); }
             return msg;
         }
@@ -224,6 +337,7 @@ namespace JohnnyboardPdf
                     case "init":
                         var init = BookGeometry(true);
                         init["type"] = Str("init");
+                        init["nativeContextMenu"] = JsonValue.CreateBooleanValue(true);
                         init["title"] = Str(TitleBox.Text);
                         init["date"] = Str(HeaderDate.Text);
                         init["text"] = Str(documentText);
@@ -255,7 +369,12 @@ namespace JohnnyboardPdf
                         break;
                     case "changed":
                         documentText = msg.GetNamedString("text");
-                        documentSettings = msg.GetNamedObject("settings");
+                        var settings = msg.GetNamedObject("settings");
+                        // The web editor sends a complete image map only when
+                        // its membership changes. An explicit {} clears it.
+                        if (!settings.ContainsKey("tableImages") && documentSettings.ContainsKey("tableImages"))
+                            settings["tableImages"] = documentSettings["tableImages"];
+                        documentSettings = settings;
                         webUndo = msg.GetNamedBoolean("undo");
                         webRedo = msg.GetNamedBoolean("redo");
                         webHistory = true;
@@ -263,11 +382,21 @@ namespace JohnnyboardPdf
                         RefreshActions();
                         Changed?.Invoke(this, EventArgs.Empty);
                         break;
+                    case "stats":
+                        BookStats = msg.GetNamedString("text");
+                        BookInfoChanged?.Invoke(this, EventArgs.Empty);
+                        break;
                     case "layout":
                         syncingDocument = true;
                         try
                         {
                             notebookZoom = Clamp(Number(msg, "zoom", 1), .55, 3.2);
+                            int percent = (int)Math.Round(notebookZoom * 100, MidpointRounding.AwayFromZero);
+                            if (BookZoomPercent != percent)
+                            {
+                                BookZoomPercent = percent;
+                                BookInfoChanged?.Invoke(this, EventArgs.Empty);
+                            }
                             camera = new Point(-Number(msg,"x"), -Number(msg,"y"));
                             notebookWidth = Math.Max(notebookWidth, Number(msg, "width", SheetWidth));
                             notebookHeight = Math.Max(notebookHeight, Number(msg, "height", SheetHeight));
@@ -282,9 +411,26 @@ namespace JohnnyboardPdf
                         break;
                     case "box":
                         if (tool != Tool.Pan && tool != Tool.Text) break;
+                        LeaveTable();
                         pendingNotebookClick = new Point(Number(msg,"x"), Math.Max(NotebookHeaderHeight,Number(msg,"y")));
                         int hit = FindObject(pendingNotebookClick, false);
                         StartEditor(pendingNotebookClick, hit >= 0 && objects[hit].Kind == ObjectKind.Text ? hit : -1);
+                        break;
+                    case "tableFocus":
+                        tableActive = msg.GetNamedBoolean("active", false);
+                        break;
+                    case "contextMenu":
+                        if (!ready || capturedPointer.HasValue) break;
+                        try
+                        {
+                            var point = new Point(Number(msg, "x"), Number(msg, "y"));
+                            var anchor = book.TransformToVisual(Viewport).TransformPoint(point);
+                            pendingNotebookClick = World(anchor);
+                            int row = (int)Number(msg, "tableRow", -1);
+                            tableActive = row >= 0;
+                            ShowBookContextMenu(anchor, msg.GetNamedString("selection", ""), row);
+                        }
+                        catch (Exception ex) { ShowNotice("无法显示右键菜单：" + ex.Message); }
                         break;
                     case "command": BookCommand?.Invoke(this, msg.GetNamedString("action")); break;
                     case "flushed":
@@ -292,9 +438,9 @@ namespace JohnnyboardPdf
                         break;
                     case "image":
                         pendingNotebookClick = new Point(Number(msg,"x",76), Math.Max(NotebookHeaderHeight,Number(msg,"y")));
-                        await PasteAsync(pendingNotebookClick);
+                        await PasteAsync(pendingNotebookClick, msg.GetNamedBoolean("table", false));
                         break;
-                    case "chooseImage": OpenImage_Click(this, null); break;
+                    case "chooseImage": await OpenImageAsync(msg.GetNamedBoolean("table", false)); break;
                     case "link":
                         if (Uri.TryCreate(msg.GetNamedString("url"), UriKind.Absolute, out var url) &&
                             (url.Scheme == "http" || url.Scheme == "https")) await Launcher.LaunchUriAsync(url);
@@ -346,9 +492,12 @@ namespace JohnnyboardPdf
             if (book == null || !await bookReady.Task || book == null) return;
             try
             {
-                CloseEditor(true);
-                SetTool(Tool.Pan);
-                book.Focus(FocusState.Programmatic);
+                if (action != "larger" && action != "smaller" && action != "resetZoom")
+                {
+                    CloseEditor(true);
+                    SetTool(Tool.Pan);
+                    book.Focus(FocusState.Programmatic);
+                }
                 Post(new JsonObject { ["type"] = Str("command"), ["action"] = Str(action), ["value"] = Str(value) });
             }
             catch (Exception ex) { ShowNotice(ex.Message); }
@@ -390,7 +539,19 @@ namespace JohnnyboardPdf
         {
             CloseEditor(true);
             var parts = new List<string>();
-            if (documentText.Length > 0) parts.Add(documentText);
+            if (documentText.Length > 0)
+            {
+                var images = Value(documentSettings, "tableImages", JsonValueType.Object)?.GetObject();
+                parts.Add(images == null ? documentText : Regex.Replace(documentText,
+                    @"!\[[^\]\r\n]{0,256}\]\(nbimg:([0-9a-f]{32})(?: ""width=[0-9]{1,4}"")?\)", match =>
+                    {
+                        if (!markdown) return "[图片]";
+                        string id = match.Groups[1].Value;
+                        string data = Value(images, id, JsonValueType.String)?.GetString();
+                        if (string.IsNullOrEmpty(data) || !IsResizedPng(data)) return match.Value;
+                        return match.Value.Replace("nbimg:" + id, "data:image/png;base64," + data);
+                    }));
+            }
             foreach (var o in objects.OrderBy(i => i.Y).ThenBy(i => i.X))
             {
                 if (o.Kind == ObjectKind.Text) parts.Add(o.Content);

@@ -95,24 +95,6 @@ namespace JohnnyboardPdf
             return name;
         }
 
-        public static string GlyphFor(RadialInkCommand command)
-        {
-            switch (command)
-            {
-                case RadialInkCommand.Pen: return "\uED63";
-                case RadialInkCommand.Highlighter: return "\uE7E6";
-                case RadialInkCommand.Laser: return "\uE9CE";
-                case RadialInkCommand.Line: return "\uE62C";
-                case RadialInkCommand.Polyline: return "\uE9D9";
-                case RadialInkCommand.Arrow: return "\uE743";
-                case RadialInkCommand.Rectangle: return "\uE91B";
-                case RadialInkCommand.Ellipse: return "\uEA3A";
-                case RadialInkCommand.Cloud: return "\uE753";
-                case RadialInkCommand.Polygon: return "\uF158";
-                default: return "\uE76D";
-            }
-        }
-
         internal static Color DefaultColor(RadialInkCommand command)
         {
             switch (command)

@@ -7,8 +7,8 @@
 * {box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;overflow:hidden}
-nav,footer{display:flex; align-items:center; background:var(--chrome); gap:3px; padding:0 12px; white-space:nowrap; user-select:none}
-nav{height:44px;border-bottom:1px solid var(--edge);overflow:auto;scrollbar-width:none}
+nav{display:flex; align-items:center; background:var(--chrome); gap:3px; padding:0 12px; white-space:nowrap; user-select:none;
+  height:44px;border-bottom:1px solid var(--edge);overflow:auto;scrollbar-width:none}
 nav button{display:inline-flex;align-items:center;justify-content:center;gap:5px}
 nav svg,.panel button svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 nav button[data-panel=outline]{color:var(--accent);font-weight:600}
@@ -19,11 +19,6 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 nav::-webkit-scrollbar{height:4px}
 nav::-webkit-scrollbar-thumb{background:var(--edge)}
 nav i{border-right:1px solid var(--edge);height:20px;margin:0 4px}
-footer{height:26px; color:var(--muted); border-top:1px solid var(--edge);font-size:12px}
-footer button[data-action]{height:24px;min-width:24px;padding:0 5px}
-footer #stats{overflow:hidden;text-overflow:ellipsis}
-footer #scale{font-variant-numeric:tabular-nums;min-width:48px}
-#message{margin-left:12px;color:var(--accent);overflow:hidden;text-overflow:ellipsis}
 button,select,#colorLabel{font:inherit;color:inherit;background:transparent;border:1px solid transparent;padding:0 7px;border-radius:7px;cursor:pointer;height:31px;min-width:31px;flex:none;transition:background-color .12s,color .12s}
 select{padding:0 1px 0 5px;border-color:var(--edge);background:var(--chrome)}
 button:hover,select:hover,#colorLabel:hover,button:focus-visible{background:var(--hover);color:var(--accent)}
@@ -38,15 +33,19 @@ dialog{width:min(500px,94vw);padding:20px}
 dialog textarea{width:100%;height:180px;font:14px Consolas,monospace;resize:vertical}
 dialog form>div{text-align:right;margin-top:10px}
 dialog button[value]{background:var(--accent);color:var(--chrome)}
-#scroll{height:calc(100vh - 70px);overflow:auto;overscroll-behavior:none;scrollbar-width:thin;scrollbar-color:var(--edge) var(--paper);overflow-anchor:none}
-#paper,.sheet{position:relative;min-height:calc((100vh - 70px) / var(--zoom));zoom:var(--zoom);background:var(--paper);color:var(--ink)}
+#scroll{--viewport-height:calc(100vh - 44px);height:var(--viewport-height);scroll-padding-bottom:var(--corner-inset,0px);
+  overflow:auto;overscroll-behavior:none;scrollbar-width:thin;scrollbar-color:var(--edge) var(--paper);overflow-anchor:none}
+#paper{--page-height:calc(var(--viewport-height) / var(--zoom));min-height:var(--page-height)}
+#paper,.sheet{position:relative;zoom:var(--zoom);background:var(--paper);color:var(--ink)}
 #paper::before,.sheet::before{content:"";position:absolute;top:0;bottom:0;left:64px;border-left:1px solid var(--margin);pointer-events:none}
 header{height:128px;padding:10px 20px 0 76px}
 #title,.heading{font:600 32px/59px "Segoe UI","Microsoft YaHei",sans-serif;height:60px;width:min(100%,620px);padding:0;border:0;border-bottom:1px solid var(--muted);outline:0;background:none;color:var(--ink);display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
 time{font-size:16px;color:var(--muted);display:block;padding-top:8px}
-#ruled,.sheet main{min-height:calc((100vh - 70px) / var(--zoom) - 128px);padding:0 26px 0 76px;
+#ruled{min-height:calc(max(var(--page-height),var(--content-bottom,0px)) - 128px)}
+#ruled,.sheet main{padding:0 26px 0 76px;
   background:repeating-linear-gradient(to bottom,transparent 0 39px,var(--rule) 39px 40px);
   font:var(--size)/var(--row) var(--face),sans-serif;cursor:text;overflow-wrap:anywhere}
+#ruled{padding-bottom:calc(var(--corner-inset,0px) / var(--zoom))}
 #editor .cm-editor{outline:none;font:inherit}
 #editor .cm-scroller{font:inherit;overflow:visible}
 #editor .cm-content{padding:0;caret-color:var(--accent);font:inherit}
@@ -99,6 +98,21 @@ input[type=checkbox]{accent-color:var(--accent);vertical-align:middle;margin:0 .
   background:color-mix(in srgb,var(--accent) 7%,var(--paper))}
 .live-table .cell-source:focus{background:color-mix(in srgb,var(--accent) 10%,var(--paper))}
 .live-table :is(td,th) p{margin:0}
+.live-table .cell-picture{position:relative;display:inline-block;vertical-align:middle;line-height:0;
+  margin:7px 3px;max-width:calc(100% - 6px);border-radius:5px;user-select:none;cursor:default}
+.cell-picture img{display:block;width:100%;border-radius:inherit}
+.cell-picture button{position:absolute;right:-4px;background:var(--accent);border:2px solid var(--paper);
+  color:var(--paper);min-width:0;width:16px;height:16px;padding:0;box-shadow:0 1px 4px #152c513d;
+  opacity:0;pointer-events:none;transition:opacity .12s}
+.cell-picture .cell-resize{bottom:-4px;border-radius:5px;cursor:nwse-resize;touch-action:none}
+.cell-picture .cell-remove{top:-4px;border-radius:50%;width:19px;height:19px}
+.cell-remove::before,.cell-remove::after{content:"";position:absolute;left:3px;top:7px;width:9px;height:1.5px;
+  background:currentColor;transform:rotate(45deg)}
+.cell-remove::after{transform:rotate(-45deg)}
+.cell-picture .cell-resize::after{content:"";position:absolute;inset:2px;border:solid currentColor;border-width:0 2px 2px 0}
+.cell-source .cell-picture,.cell-picture:is(:hover,.resizing){outline:1.5px solid var(--accent)}
+.cell-source .cell-picture button,.cell-picture:is(:hover,.resizing) button{opacity:1;pointer-events:auto}
+.prose :is(th,td)>img[data-nb-image]{margin-block:7px}
 .live-code{padding:0;cursor:default}
 .live-code pre{margin:0;cursor:text}
 .live-code .code-source{outline:none;white-space:pre-wrap;tab-size:4;
@@ -114,8 +128,7 @@ input[type=checkbox]{accent-color:var(--accent);vertical-align:middle;margin:0 .
 .hljs-title,.hljs-built_in,.hljs-number{color:#458be1}
 .hljs-comment{color:var(--muted);font-style:italic}
 .flat{background:var(--paper)}
-@media(max-width:570px){nav{padding:0 5px}footer button:is([data-action=global],[data-action=quick]){display:none}}
-@media(max-width:350px){footer button{display:none}}
+@media(max-width:570px){nav{padding:0 5px}}
 
 #editor .cm-line :is(.heading-line,span[style^="font-size"]){line-height:0}
 #insert{display:grid;grid-template-columns:repeat(2,minmax(105px,1fr));gap:3px}

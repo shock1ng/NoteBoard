@@ -8,11 +8,13 @@ namespace JohnnyboardPdf
 {
     internal static class WorkspaceTheme
     {
-        internal static string CurrentId { get; private set; } = "navy";
+        internal const string DefaultId = "light";
+        internal static string CurrentId { get; private set; } = DefaultId;
+        internal static string Normalize(string id) => id == "graphite" || id == "navy" || id == "light" ? id : DefaultId;
 
         internal static void Apply(MainPage page, string id)
         {
-            CurrentId = id == "light" || id == "graphite" ? id : "navy";
+            CurrentId = Normalize(id);
             Color frame, rule, muted, accent, selected;
             if (CurrentId == "light")
             {
@@ -93,7 +95,7 @@ namespace JohnnyboardPdf
                     menu.RefreshThemeColors();
             }
 
-            if (page.FindName("InkDock") is FrameworkElement dock)
+            if (page.FindName("InkDock") is FloatingInkToolbar dock)
             {
                 Update(dock.Resources, "InkDockFace", frame);
                 Update(dock.Resources, "InkDockRule", rule);
@@ -104,6 +106,7 @@ namespace JohnnyboardPdf
                 Update(dock.Resources, "InkDockSelected", toolSelected);
                 Update(dock.Resources, "InkDockSelectedHover", Lighten(toolSelected));
                 Update(dock.Resources, "InkDockSelectedPressed", Darken(toolSelected));
+                dock.RefreshThemeColors();
             }
 
             if (page.FindName("CreativeHost") is ContentControl creativeHost &&

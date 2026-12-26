@@ -73,13 +73,29 @@ namespace JohnnyboardPdf
             NotifyChanged();
         }
 
-        public void AddStroke(InkStroke stroke)
+        internal InkStroke AddStroke(InkStroke stroke)
         {
-            if (activeDocument != null && !restoring)
-            {
-                container.AddStroke(stroke);
-                Record();
-            }
+            if (activeDocument == null || restoring)
+                return null;
+            container.AddStroke(stroke);
+            Record();
+            return storedStrokes[stroke.Id];
+        }
+
+        internal InkStroke ReplaceStroke(InkStroke original, InkStroke replacement)
+        {
+            int index = Array.IndexOf(current.Strokes, original);
+            if (activeDocument == null || restoring || index < 0)
+                return null;
+
+            // Keep the original stroke order and share all unchanged strokes with the previous snapshot.
+            var strokes = (InkStroke[])current.Strokes.Clone();
+            strokes[index] = replacement;
+            Push(undo, current);
+            redo.Clear();
+            Restore(new Snapshot { Strokes = strokes, Notes = current.Notes });
+            NotifyChanged();
+            return replacement;
         }
 
         public void Undo()

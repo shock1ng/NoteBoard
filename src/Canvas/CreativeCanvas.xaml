@@ -90,14 +90,6 @@
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="Template" Value="{StaticResource CanvasButtonTemplate}"/>
         </Style>
-        <Style x:Key="WidthBadge" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="10"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="{StaticResource CanvasTextBrush}"/>
-            <Setter Property="HorizontalAlignment" Value="Right"/>
-            <Setter Property="VerticalAlignment" Value="Top"/>
-            <Setter Property="Margin" Value="0,0,3,0"/>
-        </Style>
         <Style x:Key="CanvasTextEdit" TargetType="TextBox">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -186,49 +178,17 @@
                         </Grid>
                     </ToggleButton>
                     <ToggleButton x:Name="EraserButton" Style="{StaticResource ModeButton}" Tag="Erase" Click="Mode_Click"
-                                  AutomationProperties.Name="橡皮擦" ToolTipService.ToolTip="橡皮擦">
-                        <Grid Width="36" Height="30">
-                            <FontIcon x:Name="EraserGlyph" FontFamily="Segoe MDL2 Assets" FontSize="19"
-                                      Glyph="&#xE75C;" Margin="0,5,5,0"/>
-                            <TextBlock x:Name="EraserWidthBadge" Style="{StaticResource WidthBadge}"/>
-                        </Grid>
-                    </ToggleButton>
+                                  AutomationProperties.Name="橡皮擦" ToolTipService.ToolTip="橡皮擦"/>
                     <ToggleButton x:Name="LineButton" Style="{StaticResource ModeButton}" Tag="Line" Click="Mode_Click"
-                                  AutomationProperties.Name="直线" ToolTipService.ToolTip="直线">
-                        <Grid Width="36" Height="30">
-                            <FontIcon x:Name="LineGlyph" FontFamily="Segoe UI Symbol" FontSize="19"
-                                      Glyph="&#x2571;" Margin="0,5,5,0"/>
-                            <TextBlock x:Name="LineWidthBadge" Style="{StaticResource WidthBadge}"/>
-                        </Grid>
-                    </ToggleButton>
+                                  AutomationProperties.Name="直线" ToolTipService.ToolTip="直线"/>
                     <ToggleButton x:Name="RectangleButton" Style="{StaticResource ModeButton}" Tag="Rectangle" Click="Mode_Click"
-                                  AutomationProperties.Name="矩形" ToolTipService.ToolTip="矩形">
-                        <Grid Width="36" Height="30">
-                            <FontIcon x:Name="RectangleGlyph" FontFamily="Segoe UI Symbol" FontSize="21"
-                                      Glyph="&#x25AD;" Margin="0,5,5,0"/>
-                            <TextBlock x:Name="RectangleWidthBadge" Style="{StaticResource WidthBadge}"/>
-                        </Grid>
-                    </ToggleButton>
+                                  AutomationProperties.Name="矩形" ToolTipService.ToolTip="矩形"/>
                     <ToggleButton x:Name="EllipseButton" Style="{StaticResource ModeButton}" Tag="Ellipse" Click="Mode_Click"
-                                  AutomationProperties.Name="椭圆" ToolTipService.ToolTip="椭圆">
-                        <Grid Width="36" Height="30">
-                            <FontIcon x:Name="EllipseGlyph" FontFamily="Segoe UI Symbol" FontSize="18"
-                                      Glyph="&#x25EF;" Margin="0,5,5,0"/>
-                            <TextBlock x:Name="EllipseWidthBadge" Style="{StaticResource WidthBadge}"/>
-                        </Grid>
-                    </ToggleButton>
+                                  AutomationProperties.Name="椭圆" ToolTipService.ToolTip="椭圆"/>
                     <ToggleButton x:Name="ArrowButton" Style="{StaticResource ModeButton}" Tag="Arrow" Click="Mode_Click"
-                                  AutomationProperties.Name="箭头" ToolTipService.ToolTip="箭头">
-                        <Grid Width="36" Height="30">
-                            <FontIcon x:Name="ArrowGlyph" FontFamily="Segoe UI Symbol" FontSize="19"
-                                      Glyph="&#x2197;" Margin="0,5,5,0"/>
-                            <TextBlock x:Name="ArrowWidthBadge" Style="{StaticResource WidthBadge}"/>
-                        </Grid>
-                    </ToggleButton>
+                                  AutomationProperties.Name="箭头" ToolTipService.ToolTip="箭头"/>
                     <ToggleButton x:Name="TextButton" Style="{StaticResource ModeButton}" Tag="Text" Click="Mode_Click"
-                                  AutomationProperties.Name="文字" ToolTipService.ToolTip="插入文字">
-                        <FontIcon x:Name="TextGlyph" FontFamily="Segoe MDL2 Assets" FontSize="17" Glyph="&#xE8D2;"/>
-                    </ToggleButton>
+                                  AutomationProperties.Name="文字" ToolTipService.ToolTip="插入文字"/>
                     <Button x:Name="ImageButton" Style="{StaticResource ActionButton}" Click="OpenImage_Click"
                             AutomationProperties.Name="插入图片" ToolTipService.ToolTip="插入图片">
                         <FontIcon FontFamily="Segoe MDL2 Assets" FontSize="16" Glyph="&#xEB9F;"/>

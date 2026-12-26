@@ -219,6 +219,7 @@ namespace JohnnyboardPdf
                 creativeCanvas.ToolStateChanged -= CreativeToolState_Changed;
                 creativeCanvas.TitleCommitted -= Creative_TitleCommitted;
                 creativeCanvas.BookCommand -= BookCommand;
+                creativeCanvas.BookInfoChanged -= BookInfo_Changed;
                 creativeCanvas.DisposeBook();
                 SetCreativeQuickTools(false);
             }
@@ -271,6 +272,8 @@ namespace JohnnyboardPdf
             canvas.ToolStateChanged += CreativeToolState_Changed;
             canvas.TitleCommitted += Creative_TitleCommitted;
             canvas.BookCommand += BookCommand;
+            canvas.BookInfoChanged += BookInfo_Changed;
+            BookInfo_Changed(canvas, EventArgs.Empty);
             RememberWorkspaceState();
             canvas.SetNotebookTitleIfEmpty(project.Name);
             CreativePanel.Visibility = Visibility.Visible;

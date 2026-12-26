@@ -117,6 +117,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Page Include="src\Tools\InkToolTemplates.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="src\Tools\FloatingInkToolbar.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -132,6 +136,7 @@
       <DependentUpon>RadialInkMenu.xaml</DependentUpon>
     </Compile>
     <Compile Include="src\Tools\InkToolPreset.cs" />
+    <Compile Include="src\Tools\InkToolIcon.cs" />
     <Compile Include="src\Tools\PageMarkGeometry.cs" />
   </ItemGroup>
 

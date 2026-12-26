@@ -8,6 +8,7 @@ import hljs from 'highlight.js/lib/common'
 import DOMPurify from 'dompurify'
 import Turndown from 'turndown'
 import { gfm } from 'turndown-plugin-gfm'
+import { imageURL, imageWidth } from './table-images.js'
 
 const math = { renderToString: (value, options) =>
   katex.renderToString(value, { ...options, throwOnError: false, trust: false, maxSize: 50, maxExpand: 500 }) }
@@ -19,6 +20,22 @@ export const md = new MarkdownIt({
     return ''
   }
 }).use(mark).use(footnote).use(texmath, { engine: math, delimiters: 'dollars' })
+
+const defaultImage = md.renderer.rules.image
+md.renderer.rules.image = (tokens, index, ...args) => {
+  const token = tokens[index]
+  const ref = /^nbimg:([a-f0-9]{32})$/.exec(token.attrGet('src'))
+  if (ref) {
+    const url = imageURL(ref[1])
+    if (!url) return '[图片]'
+    const width = /^width=(\d{1,4})$/.exec(token.attrGet('title'))
+    token.attrSet('src', url)
+    token.attrSet('data-nb-image', ref[1])
+    token.attrSet('width', String(imageWidth(width ? +width[1] : 160)))
+    token.attrSet('title', '图片')
+  }
+  return defaultImage(tokens, index, ...args)
+}
 
 // Only the inline tags emitted by the formatting controls are accepted.
 const spanTag = /^<(?:\/?u|\/?sub|\/?sup|\/span|span style="(?:color:#[0-9a-f]{6}|font-size:\d{1,2}px|font-family:[\w\u4e00-\u9fff ]{1,40})")>/i
@@ -83,7 +100,12 @@ export function fromHTML(html) {
   const original = body.querySelector('template#noteboard-source')
   if (original) {
     const layer = body.querySelector('template#noteboard-layer')
-    return {text:original.content.textContent,layer:layer ? JSON.parse(layer.content.textContent) : null}
+    const tableImages = {}
+    for (const img of body.querySelectorAll('img[data-nb-image]')) {
+      const src = img.getAttribute('src') || ''
+      if (src.startsWith('data:' + 'image/png;base64,')) tableImages[img.dataset.nbImage] = src.split(',')[1]
+    }
+    return {text:original.content.textContent,layer:layer ? JSON.parse(layer.content.textContent) : null, tableImages}
   }
   return {text:converter.turndown(body)}
 }

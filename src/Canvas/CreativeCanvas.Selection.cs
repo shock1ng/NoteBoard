@@ -69,17 +69,12 @@ namespace JohnnyboardPdf
                 return;
             }
 
-            if (selected >= 0)
+            if (selected >= 0 && FindObject(location, false) == selected)
             {
-                DrawingObject item = objects[selected];
-                bool resize = NearResizeHandle(item, location);
-                if (resize || FindObject(location, false) == selected)
-                {
-                    gesture = resize ? Gesture.Resize : Gesture.Move;
-                    active = item.Copy();
-                    activeVisual = visuals[selected];
-                    return;
-                }
+                gesture = Gesture.Move;
+                active = objects[selected].Copy();
+                activeVisual = visuals[selected];
+                return;
             }
 
             Select(-1);

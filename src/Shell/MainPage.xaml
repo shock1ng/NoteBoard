@@ -5,7 +5,7 @@
     xmlns:local="using:JohnnyboardPdf"
     IsTabStop="False"
     PreviewKeyDown="Editor_PreviewKeyDown"
-    RequestedTheme="Dark">
+    RequestedTheme="Light">
     <Page.Resources>
         <SolidColorBrush x:Key="FrameBrush" Color="#131B28"/>
         <SolidColorBrush x:Key="RuleBrush" Color="#2B3A50"/>
@@ -150,6 +150,11 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="UseSystemFocusVisuals" Value="False"/>
             <Setter Property="Template" Value="{StaticResource ChromeButtonTemplate}"/>
+        </Style>
+        <Style x:Key="CornerButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="FontSize" Value="12"/>
         </Style>
         <Style x:Key="ChromeToggle" TargetType="ToggleButton">
             <Setter Property="Background" Value="Transparent"/>
@@ -342,7 +347,7 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <DataTemplate x:Key="ToolCatalogTile">
+        <DataTemplate x:Key="ToolCatalogTile" x:DataType="local:ToolCatalogEntry">
             <Grid Width="118" Height="86" Padding="6,6,6,3" RowSpacing="5">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="45"/>
@@ -350,11 +355,13 @@
                 </Grid.RowDefinitions>
                 <Border Background="{StaticResource FrameBrush}" Width="45" Height="45" CornerRadius="8"
                         HorizontalAlignment="Center">
-                    <FontIcon Glyph="{Binding Glyph}" Foreground="{StaticResource AccentBrush}" FontSize="21"/>
+                    <Viewbox Width="25" Height="25" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <ContentPresenter ContentTemplate="{x:Bind IconTemplate}" Content="{StaticResource AccentBrush}"/>
+                    </Viewbox>
                 </Border>
                 <FontIcon Glyph="&#xE710;" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,1,14,0"
                           HorizontalAlignment="Right" VerticalAlignment="Top"/>
-                <TextBlock Grid.Row="1" Text="{Binding Name}" FontSize="12" TextAlignment="Center"
+                <TextBlock Grid.Row="1" Text="{x:Bind Name}" FontSize="12" TextAlignment="Center"
                            TextWrapping="WrapWholeWords" VerticalAlignment="Top"/>
             </Grid>
         </DataTemplate>
@@ -377,7 +384,6 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <Grid x:Name="TitleBarChrome" Height="32" Background="{StaticResource FrameBrush}">
@@ -525,6 +531,10 @@
             <ContentControl x:Name="CreativeHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
         </Grid>
         <Grid x:Name="Workspace" Grid.Row="2" SizeChanged="Workspace_SizeChanged">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="ProjectsColumn" Width="248"/>
                 <ColumnDefinition x:Name="DividerColumn" Width="8"/>
@@ -697,7 +707,7 @@
                 <TextBlock x:Name="ProjectEmpty" Grid.Row="2" Text="暂无项目" Margin="4,8"
                            Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" IsHitTestVisible="False"/>
             </Grid>
-            <Thumb x:Name="ProjectsGrip" Grid.Column="1" DragStarted="ProjectsGrip_DragStarted"
+            <Thumb x:Name="ProjectsGrip" Grid.Column="1" Grid.RowSpan="2" DragStarted="ProjectsGrip_DragStarted"
                    DragDelta="ProjectsGrip_DragDelta" DragCompleted="ProjectsGrip_DragCompleted"
                    KeyDown="ProjectsGrip_KeyDown" IsTabStop="True" AutomationProperties.Name="调整项目侧栏宽度"
                    ToolTipService.ToolTip="调整项目侧栏宽度">
@@ -728,7 +738,7 @@
                     </ControlTemplate>
                 </Thumb.Template>
             </Thumb>
-            <Grid x:Name="ViewerHost" Grid.Column="2" SizeChanged="ViewerHost_SizeChanged">
+            <Grid x:Name="ViewerHost" Grid.Column="2" Grid.RowSpan="2" SizeChanged="ViewerHost_SizeChanged">
                 <Grid x:Name="HomePanel" Background="{StaticResource FrameBrush}" Padding="24,24,20,12" RowSpacing="12">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -874,6 +884,68 @@
                     </FlyoutBase.AttachedFlyout>
                 </Border>
             </Grid>
+            <Border x:Name="CornerTools" Grid.Row="1" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    Padding="6,5" CornerRadius="10" BorderThickness="1" BorderBrush="{StaticResource RuleBrush}"
+                    Background="{StaticResource FrameBrush}">
+                <Grid>
+                    <StackPanel x:Name="NotebookTools" Spacing="5" Visibility="Collapsed">
+                        <TextBlock x:Name="NotebookStats" FontSize="12" Margin="5,2" VerticalAlignment="Center"
+                                   Foreground="{StaticResource MutedBrush}" TextWrapping="WrapWholeWords"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                            <Button x:Name="NotebookZoomOut" Tag="smaller" Click="NotebookZoom_Click" Style="{StaticResource CornerButton}"
+                                    ToolTipService.ToolTip="缩小 (Ctrl+−)" AutomationProperties.Name="缩小">
+                                <FontIcon Glyph="&#xE71F;" FontSize="12"/>
+                            </Button>
+                            <Button x:Name="NotebookZoom" Tag="resetZoom" Click="NotebookZoom_Click" Style="{StaticResource CornerButton}"
+                                    Width="42" Content="100%" ToolTipService.ToolTip="重置缩放 (Ctrl+0)" AutomationProperties.Name="重置缩放"/>
+                            <Button x:Name="NotebookZoomIn" Tag="larger" Click="NotebookZoom_Click" Style="{StaticResource CornerButton}"
+                                    ToolTipService.ToolTip="放大 (Ctrl++)" AutomationProperties.Name="放大">
+                                <FontIcon Glyph="&#xE8A3;" FontSize="12"/>
+                            </Button>
+                        </StackPanel>
+                    </StackPanel>
+                    <Viewbox x:Name="PdfTools" Visibility="Collapsed" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                        <StackPanel x:Name="PdfActions" Spacing="4">
+                            <StackPanel x:Name="PageNavigation" Orientation="Horizontal" Spacing="2" HorizontalAlignment="Center">
+                                <Button x:Name="PreviousButton" Style="{StaticResource CornerButton}" Click="Previous_Click"
+                                        ToolTipService.ToolTip="上一页" AutomationProperties.Name="上一页">
+                                    <FontIcon Glyph="&#xE76B;" FontSize="13"/>
+                                </Button>
+                                <Border Background="{StaticResource FrameBrush}" BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
+                                        CornerRadius="17" Height="34" Padding="2,0,7,0" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBox x:Name="PageNumber" Width="38" Height="32" InputScope="Number" TextAlignment="Center"
+                                                 Style="{StaticResource PageChipInput}" FontWeight="SemiBold" MaxLength="10"
+                                                 KeyDown="PageNumber_KeyDown" LostFocus="PageNumber_LostFocus"
+                                                 AutomationProperties.Name="页码"/>
+                                        <TextBlock x:Name="PageTotal" MinWidth="18" VerticalAlignment="Center" FontSize="13"
+                                                   Foreground="{StaticResource MutedBrush}"/>
+                                    </StackPanel>
+                                </Border>
+                                <Button x:Name="NextButton" Style="{StaticResource CornerButton}" Click="Next_Click"
+                                        ToolTipService.ToolTip="下一页" AutomationProperties.Name="下一页">
+                                    <FontIcon Glyph="&#xE76C;" FontSize="13"/>
+                                </Button>
+                            </StackPanel>
+                            <StackPanel x:Name="PdfZoomControls" Orientation="Horizontal" Spacing="2" HorizontalAlignment="Center">
+                                <Button x:Name="ZoomOutButton" Style="{StaticResource CornerButton}" Click="ZoomOut_Click"
+                                        ToolTipService.ToolTip="缩小" AutomationProperties.Name="缩小">
+                                    <FontIcon Glyph="&#xE71F;" FontSize="15"/>
+                                </Button>
+                                <TextBlock x:Name="ZoomText" Width="44" TextAlignment="Center" VerticalAlignment="Center" FontSize="13"/>
+                                <Button x:Name="ZoomInButton" Style="{StaticResource CornerButton}" Click="ZoomIn_Click"
+                                        ToolTipService.ToolTip="放大" AutomationProperties.Name="放大">
+                                    <FontIcon Glyph="&#xE8A3;" FontSize="15"/>
+                                </Button>
+                                <Button x:Name="FitButton" Style="{StaticResource CornerButton}" Click="Fit_Click"
+                                        ToolTipService.ToolTip="适应页面" AutomationProperties.Name="适应页面">
+                                    <FontIcon Glyph="&#xE740;" FontSize="15"/>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Viewbox>
+                </Grid>
+            </Border>
         </Grid>
 
         <Button x:Name="ExitFullScreenButton" Grid.Row="2" Margin="10" HorizontalAlignment="Right"
@@ -882,58 +954,12 @@
                 ToolTipService.ToolTip="退出全屏" AutomationProperties.Name="退出全屏">
             <FontIcon Glyph="&#xE73F;" FontSize="17"/>
         </Button>
-        <Border Grid.Row="3" Background="{StaticResource FrameBrush}" BorderBrush="{StaticResource RuleBrush}" BorderThickness="0,1,0,0">
-            <StackPanel>
-                <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
-                              VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled">
-                    <Grid MinWidth="343" MinHeight="47" Padding="10,3" ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel x:Name="PageNavigation" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">
-                            <Button x:Name="PreviousButton" Style="{StaticResource IconButton}" Click="Previous_Click"
-                                    ToolTipService.ToolTip="上一页" AutomationProperties.Name="上一页">
-                                <FontIcon Glyph="&#xE76B;" FontSize="13"/>
-                            </Button>
-                            <Border Background="{StaticResource FrameBrush}" BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                    CornerRadius="17" Height="34" Padding="6,0,11,0" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBox x:Name="PageNumber" Width="45" Height="32" InputScope="Number" TextAlignment="Center"
-                                             Style="{StaticResource PageChipInput}" FontWeight="SemiBold" MaxLength="10"
-                                             KeyDown="PageNumber_KeyDown" LostFocus="PageNumber_LostFocus"
-                                             AutomationProperties.Name="页码"/>
-                                    <TextBlock x:Name="PageTotal" MinWidth="21" VerticalAlignment="Center" FontSize="13"
-                                               Foreground="{StaticResource MutedBrush}"/>
-                                </StackPanel>
-                            </Border>
-                            <Button x:Name="NextButton" Style="{StaticResource IconButton}" Click="Next_Click"
-                                    ToolTipService.ToolTip="下一页" AutomationProperties.Name="下一页">
-                                <FontIcon Glyph="&#xE76C;" FontSize="13"/>
-                            </Button>
-                        </StackPanel>
-                        <TextBlock x:Name="StatusText" Grid.Column="1" FontSize="12" Foreground="{StaticResource MutedBrush}"
-                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
-                        <StackPanel x:Name="PdfZoomControls" Grid.Column="2" Orientation="Horizontal" Spacing="3">
-                            <Button x:Name="ZoomOutButton" Style="{StaticResource IconButton}" Click="ZoomOut_Click"
-                                    ToolTipService.ToolTip="缩小" AutomationProperties.Name="缩小">
-                                <FontIcon Glyph="&#xE71F;" FontSize="15"/>
-                            </Button>
-                            <TextBlock x:Name="ZoomText" Width="44" TextAlignment="Center" VerticalAlignment="Center" FontSize="13"/>
-                            <Button x:Name="ZoomInButton" Style="{StaticResource IconButton}" Click="ZoomIn_Click"
-                                    ToolTipService.ToolTip="放大" AutomationProperties.Name="放大">
-                                <FontIcon Glyph="&#xE8A3;" FontSize="15"/>
-                            </Button>
-                            <Button x:Name="FitButton" Style="{StaticResource IconButton}" Click="Fit_Click"
-                                    ToolTipService.ToolTip="适应页面" AutomationProperties.Name="适应页面">
-                                <FontIcon Glyph="&#xE740;" FontSize="15"/>
-                            </Button>
-                        </StackPanel>
-                    </Grid>
-                </ScrollViewer>
-                <ProgressBar x:Name="WorkProgress" Height="2" Visibility="Collapsed" Foreground="{StaticResource AccentBrush}"/>
-            </StackPanel>
+        <ProgressBar x:Name="WorkProgress" Grid.Row="2" VerticalAlignment="Top" IsHitTestVisible="False"
+                     Height="2" Visibility="Collapsed" Foreground="{StaticResource AccentBrush}"/>
+        <Border x:Name="StatusNotice" Grid.Row="2" Visibility="Collapsed" Margin="12" Padding="12,7"
+                HorizontalAlignment="Center" VerticalAlignment="Top" IsHitTestVisible="False" MaxWidth="500"
+                Background="{StaticResource FrameBrush}" BorderBrush="{StaticResource RuleBrush}" BorderThickness="1" CornerRadius="8">
+            <TextBlock x:Name="StatusText" FontSize="13" TextWrapping="WrapWholeWords" AutomationProperties.LiveSetting="Polite"/>
         </Border>
     </Grid>
 </Page>

@@ -80,13 +80,6 @@ namespace JohnnyboardPdf
             }
         }
 
-        private sealed class BrushTile
-        {
-            public ToggleButton Button;
-            public FontIcon Glyph;
-            public TextBlock Badge;
-        }
-
         private struct Sample
         {
             public double X, Y, Pressure;
@@ -116,7 +109,7 @@ namespace JohnnyboardPdf
         private readonly double[] pickSizes = { 1600, 1100, 720 };
         private readonly Dictionary<Tool, BrushOptions> brushOptions = new Dictionary<Tool, BrushOptions>();
         private readonly List<InkToolPreset> brushes;
-        private readonly List<BrushTile> brushTiles = new List<BrushTile>();
+        private readonly List<ToggleButton> brushTiles = new List<ToggleButton>();
         private readonly MenuFlyout addBrushMenu = new MenuFlyout { Placement = FlyoutPlacementMode.Bottom };
         private InkToolPreset addedBrush;
         private readonly SolidColorBrush toolPreview = new SolidColorBrush();
@@ -142,7 +135,9 @@ namespace JohnnyboardPdf
         private bool pointerUndecided;
         private const double PointerDragThreshold = 6;
         private readonly DispatcherTimer dragPollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
-        private Ellipse resizeHandle;
+        private static readonly ShapeHandle[] CornerHandle = { ShapeHandle.BottomRight };
+        private readonly List<Ellipse> resizeHandles = new List<Ellipse>();
+        private ShapeHandle resizeHandle;
         private int selected = -1;
         private TextBox editor;
         private DrawingObject editItem;
@@ -1268,26 +1263,20 @@ namespace JohnnyboardPdf
                     });
                 }
             };
-            foreach (var command in new[] { RadialInkCommand.Pen, RadialInkCommand.Highlighter })
+            void AddItem(RadialInkCommand command)
             {
                 var item = new MenuFlyoutItem
                 {
                     Text = InkToolPreset.LabelFor(command),
-                    Icon = new FontIcon { FontFamily = new FontFamily("Segoe MDL2 Assets"), Glyph = InkToolPreset.GlyphFor(command) }
+                    Icon = InkToolIcon.MenuIcon(command)
                 };
                 item.Click += (sender, args) => AddBrush(command);
                 addBrushMenu.Items.Add(item);
             }
+            AddItem(RadialInkCommand.Pen);
+            AddItem(RadialInkCommand.Highlighter);
             foreach (var command in ShapeCommands)
-            {
-                var item = new MenuFlyoutItem
-                {
-                    Text = InkToolPreset.LabelFor(command),
-                    Icon = new FontIcon { FontFamily = new FontFamily("Segoe MDL2 Assets"), Glyph = InkToolPreset.GlyphFor(command) }
-                };
-                item.Click += (sender, args) => AddBrush(command);
-                addBrushMenu.Items.Add(item);
-            }
+                AddItem(command);
         }
 
         private void AddBrush_Click(object sender, RoutedEventArgs e) => ShowAddBrushMenu(AddBrushButton);
@@ -1361,9 +1350,7 @@ namespace JohnnyboardPdf
                 activeBrush = changed;
 
             // Keep the existing tile alive while its settings are open.
-            var tile = brushTiles[index];
-            tile.Button.Tag = changed;
-            tile.Glyph.Glyph = InkToolPreset.GlyphFor(command);
+            brushTiles[index].Tag = changed;
             ToolOptionsTitle.Text = changed.DisplayName;
             InkToolPreset.Save(brushes, BrushesSetting);
             UpdateBrushSelection();
@@ -1374,25 +1361,14 @@ namespace JohnnyboardPdf
         private void RebuildBrushRail()
         {
             foreach (var tile in brushTiles)
-                ToolRail.Children.Remove(tile.Button);
+                ToolRail.Children.Remove(tile);
             brushTiles.Clear();
             var modeStyle = (Style)Resources["ModeButton"];
-            var badgeStyle = (Style)Resources["WidthBadge"];
-            var glyphFont = new FontFamily("Segoe MDL2 Assets");
             foreach (var brush in brushes)
             {
-                var glyph = new FontIcon
-                {
-                    FontFamily = glyphFont, FontSize = 19, Glyph = InkToolPreset.GlyphFor(brush.Command),
-                    Margin = new Thickness(0, 5, 5, 0)
-                };
-                var badge = new TextBlock { Style = badgeStyle };
-                var content = new Grid { Width = 36, Height = 30 };
-                content.Children.Add(glyph);
-                content.Children.Add(badge);
-                var button = new ToggleButton { Style = modeStyle, Content = content, Tag = brush };
+                var button = new ToggleButton { Style = modeStyle, Tag = brush };
                 button.Click += BrushTile_Click;
-                brushTiles.Add(new BrushTile { Button = button, Glyph = glyph, Badge = badge });
+                brushTiles.Add(button);
                 ToolRail.Children.Add(button);
             }
             ReconcileToolOrder();
@@ -1415,7 +1391,7 @@ namespace JohnnyboardPdf
         private void UpdateBrushSelection()
         {
             for (int i = 0; i < brushTiles.Count; i++)
-                brushTiles[i].Button.IsChecked = tool == Tool.Ink && activeBrush == brushes[i];
+                brushTiles[i].IsChecked = tool == Tool.Ink && activeBrush == brushes[i];
         }
 
         private void RemoveBrush_Click(object sender, RoutedEventArgs e)
@@ -1692,50 +1668,51 @@ namespace JohnnyboardPdf
 
         internal void RefreshToolStyleColors()
         {
-            var buttonBackground = ((SolidColorBrush)Resources["CanvasButtonBrush"]).Color;
-            bool dark = Brightness(buttonBackground) < 130;
             for (int i = 0; i < brushTiles.Count; i++)
             {
-                var tile = brushTiles[i];
                 var brush = brushes[i];
-                SetToolTile(brush.DisplayName, brush.Color, brush.Width, false, tile.Button, tile.Glyph, tile.Badge, dark);
+                SetToolTile(brushTiles[i], brush.Command, brush.DisplayName, brush.Color, brush.Width);
             }
-            SetToolTile(Tool.Erase, EraserButton, EraserGlyph, EraserWidthBadge, dark);
-            SetToolTile(Tool.Line, LineButton, LineGlyph, LineWidthBadge, dark);
-            SetToolTile(Tool.Rectangle, RectangleButton, RectangleGlyph, RectangleWidthBadge, dark);
-            SetToolTile(Tool.Text, TextButton, TextGlyph, null, dark);
-            SetToolTile(Tool.Ellipse, EllipseButton, EllipseGlyph, EllipseWidthBadge, dark);
-            SetToolTile(Tool.Arrow, ArrowButton, ArrowGlyph, ArrowWidthBadge, dark);
+            SetToolTile(Tool.Erase, RadialInkCommand.Eraser);
+            SetToolTile(Tool.Line, RadialInkCommand.Line);
+            SetToolTile(Tool.Rectangle, RadialInkCommand.Rectangle);
+            SetToolTile(Tool.Text, RadialInkCommand.Text);
+            SetToolTile(Tool.Ellipse, RadialInkCommand.Ellipse);
+            SetToolTile(Tool.Arrow, RadialInkCommand.Arrow);
         }
 
-        private void SetToolTile(Tool mode, Control button, FontIcon glyph, TextBlock badge, bool dark)
+        private void SetToolTile(Tool mode, RadialInkCommand command)
         {
             var options = brushOptions[mode];
-            SetToolTile(ToolLabel(mode), options.Color, options.Width, mode == Tool.Erase, button, glyph, badge, dark);
+            SetToolTile(toolButtons[(int)mode], command, ToolLabel(mode), options.Color, options.Width);
         }
 
-        private static void SetToolTile(string label, Color color, double width, bool eraser,
-            Control button, FontIcon glyph, TextBlock badge, bool dark)
+        private void SetToolTile(ToggleButton button, RadialInkCommand command, string label, Color color, double width)
         {
+            var icon = button.Content as InkToolIcon;
+            if (icon == null)
+                button.Content = icon = new InkToolIcon(36, 30);
+
             // Keep the icon legible without changing the actual color used on the canvas.
-            if (dark && Brightness(color) < 150)
-                color = Blend(color, Color.FromArgb(255, 178, 215, 255));
-            else if (!dark && Brightness(color) > 180)
-                color = Blend(color, Color.FromArgb(255, 34, 62, 102));
-            glyph.Foreground = new SolidColorBrush(Color.FromArgb(255, color.R, color.G, color.B));
-            if (badge != null)
+            if (darkContent && Math.Max(color.R, Math.Max(color.G, color.B)) < 72)
+                color = ((SolidColorBrush)Resources["CanvasTextBrush"]).Color;
+            else if (darkContent)
+                color = ContentColor(color);
+            else if (Brightness(color) > 180)
             {
-                badge.Text = WidthText(width);
-                label += eraser ? " · 直径 " + badge.Text : " · 粗细 " + badge.Text;
+                int shift = (int)Brightness(color) - 130;
+                color = Color.FromArgb(255, (byte)Math.Max(0, color.R - shift),
+                    (byte)Math.Max(0, color.G - shift), (byte)Math.Max(0, color.B - shift));
             }
+            string size = command == RadialInkCommand.Text ? "" : WidthText(width);
+            icon.Set(command, Opaque(color), size, (Brush)Resources["CanvasMutedBrush"]);
+            if (size.Length != 0)
+                label += (command == RadialInkCommand.Eraser ? " · 直径 " : " · 粗细 ") + size;
             AutomationProperties.SetName(button, label);
             ToolTipService.SetToolTip(button, label);
         }
 
         private static double Brightness(Color color) => color.R * .2126 + color.G * .7152 + color.B * .0722;
-
-        private static Color Blend(Color a, Color b) => Color.FromArgb(255, (byte)((a.R + b.R) / 2),
-            (byte)((a.G + b.G) / 2), (byte)((a.B + b.B) / 2));
 
         private void Viewport_SizeChanged(object sender, SizeChangedEventArgs e)
         {
@@ -1891,6 +1868,7 @@ namespace JohnnyboardPdf
         {
             double width = Viewport.ActualWidth;
             double height = Viewport.ActualHeight;
+            double previousScale = SceneScale.ScaleX;
             if (whiteboard)
             {
                 origin = camera;
@@ -1919,6 +1897,8 @@ namespace JohnnyboardPdf
             if (!syncingDocument) SendBookLayout(true);
             SceneTranslation.X = origin.X;
             SceneTranslation.Y = origin.Y;
+            if (selected >= 0 && previousScale != SceneScale.ScaleX)
+                UpdateSelection(gesture == Gesture.Resize || gesture == Gesture.Move ? active : objects[selected]);
             if (editor != null)
                 PositionEditor();
         }
@@ -1984,6 +1964,7 @@ namespace JohnnyboardPdf
         {
             if (!ready || capturedPointer.HasValue || InsideEditor(e.OriginalSource as DependencyObject))
                 return;
+            LeaveTable();
             // Handle the right button before any tool-specific branch, including
             // the notebook's pending single-click path below.
             if (BeginObjectMenu(e))
@@ -2006,6 +1987,22 @@ namespace JohnnyboardPdf
             CloseEditor(true);
             Point location = World(point.Position);
             bool eraserTip = type == PointerDeviceType.Pen && point.Properties.IsEraser;
+            // A visible handle owns the press before a tool can start drawing,
+            // panning, editing text, or waiting for a pen/touch long press.
+            if (!eraserTip && !point.Properties.IsMiddleButtonPressed && BeginResize(location))
+            {
+                if (!Viewport.CapturePointer(e.Pointer))
+                {
+                    EndGesture(false);
+                    return;
+                }
+                capturedPointer = point.PointerId;
+                pointerStart = point.Position;
+                if (type == PointerDeviceType.Mouse) dragPollTimer.Start();
+                FocusHost.Focus(FocusState.Pointer);
+                e.Handled = true;
+                return;
+            }
             int pointerHit = tool == Tool.Pan ? FindObject(location, false) : -1;
             bool pan = point.Properties.IsMiddleButtonPressed ||
                 whiteboard && type == PointerDeviceType.Touch && !IsSelectionTool(tool) && tool != Tool.Text;
@@ -2028,7 +2025,7 @@ namespace JohnnyboardPdf
                 capturedPointer = point.PointerId;
                 pointerStart = point.Position;
                 pointerUndecided = true;
-                dragPollTimer.Start();
+                if (type == PointerDeviceType.Mouse) dragPollTimer.Start();
                 gesture = Gesture.None;
                 pendingNotebookClick = location;
                 pendingNotebookHit = FindObject(location, false);
@@ -2050,11 +2047,11 @@ namespace JohnnyboardPdf
 
             capturedPointer = point.PointerId;
             pointerStart = point.Position;
-            dragPollTimer.Start();
+            if (type == PointerDeviceType.Mouse) dragPollTimer.Start();
             int hitObject = !pan && IsSelectionTool(tool) ? FindObject(location, false) : -1;
             bool holdToDrag = !pan && !eraserTip && IsSelectionTool(tool) &&
                 (type == PointerDeviceType.Touch || type == PointerDeviceType.Pen) &&
-                hitObject >= 0 && !NearResizeHandle(objects[hitObject], location);
+                hitObject >= 0;
             if (holdToDrag)
             {
                 // Touching an object starts a delayed drag. A quick tap remains
@@ -2092,6 +2089,7 @@ namespace JohnnyboardPdf
             }
             else if (objects.Count < MaxObjects)
             {
+                if (selected >= 0) Select(-1);
                 gesture = Gesture.Draw;
                 var preset = OptionsFor(tool);
                 Tool drawingMode = tool == Tool.Ink ? CreativeToolFor(activeBrush.Command) ?? Tool.Ink : tool;
@@ -2215,11 +2213,6 @@ namespace JohnnyboardPdf
                     MoveRegionPreview((position.X - pointerStart.X) / regionScale,
                         (position.Y - pointerStart.Y) / regionScale);
                     break;
-                case Gesture.Pan:
-                    camera = new Point(cameraStart.X + position.X - pointerStart.X,
-                        cameraStart.Y + position.Y - pointerStart.Y);
-                    UpdateView();
-                    break;
                 case Gesture.Draw:
                     if (active.Kind == ObjectKind.Ink)
                     {
@@ -2243,22 +2236,6 @@ namespace JohnnyboardPdf
                         active.H = segment ? to.Y - from.Y : Math.Abs(to.Y - from.Y);
                     }
                     UpdateVisual(activeVisual, active);
-                    break;
-                case Gesture.Move:
-                    var original = objects[selected];
-                    double moveScale = whiteboard ? 1 : Math.Max(0.01, notebookZoom);
-                    active.X = original.X + (position.X - pointerStart.X) / moveScale;
-                    active.Y = original.Y + (position.Y - pointerStart.Y) / moveScale;
-                    KeepOnSheet(active);
-                    PositionVisual(activeVisual, active);
-                    UpdateSelection(active);
-                    break;
-                case Gesture.Resize:
-                    double resizeScale = whiteboard ? 1 : Math.Max(0.01, notebookZoom);
-                    Resize(active, objects[selected], (position.X - pointerStart.X) / resizeScale,
-                        (position.Y - pointerStart.Y) / resizeScale);
-                    UpdateVisual(activeVisual, active);
-                    UpdateSelection(active);
                     break;
                 case Gesture.Erase:
                     var erasePoints = e.GetIntermediatePoints(Viewport);
@@ -2331,7 +2308,17 @@ namespace JohnnyboardPdf
                     if (active.Kind == ObjectKind.Ink && SampleCount() + active.Samples.Count > MaxTotalSamples)
                         ShowNotice("画布中的笔迹已达到上限。");
                     else
+                    {
                         Append(active, false);
+                        if (active.Kind != ObjectKind.Ink)
+                            Select(objects.Count - 1);
+                    }
+                }
+                else if (save && active.Kind != ObjectKind.Ink)
+                {
+                    // A tap with a shape tool can pick up an earlier shape
+                    // without creating a second, near-zero-size shape.
+                    Select(FindObject(World(pointerStart), false));
                 }
             }
             else if (completed == Gesture.Move || completed == Gesture.Resize)
@@ -2450,30 +2437,52 @@ namespace JohnnyboardPdf
 
         private void Resize(DrawingObject item, DrawingObject original, double dx, double dy)
         {
-            if (IsSegmentShape(item.Kind))
+            if (IsSegmentShape(item.Kind) || item.Kind == ObjectKind.Rectangle || item.Kind == ObjectKind.Ellipse)
             {
-                Point end = new Point(original.X + original.W + dx, original.Y + original.H + dy);
-                item.W = end.X - item.X;
-                item.H = end.Y - item.Y;
+                var start = new Point(original.X, original.Y);
+                var end = new Point(original.X + original.W, original.Y + original.H);
                 if (notebookMode)
-                    KeepOnSheet(item);
+                {
+                    var handle = PageMarkGeometry.HandlePosition(resizeHandle, start, end);
+                    dx = Clamp(dx, Math.Min(0, -handle.X), NotebookMaxExtent - handle.X);
+                    dy = Clamp(dy, Math.Min(0, NotebookHeaderHeight - handle.Y), NotebookMaxExtent - handle.Y);
+                }
+                if (IsSegmentShape(item.Kind))
+                {
+                    if (resizeHandle == ShapeHandle.Start)
+                        start = new Point(start.X + dx, start.Y + dy);
+                    else
+                        end = new Point(end.X + dx, end.Y + dy);
+                    item.X = start.X;
+                    item.Y = start.Y;
+                    item.W = end.X - start.X;
+                    item.H = end.Y - start.Y;
+                }
+                else
+                {
+                    var box = PageMarkGeometry.ResizeBox(resizeHandle, new Rect(start, end), dx, dy);
+                    item.X = box.Left;
+                    item.Y = box.Top;
+                    item.W = box.Width;
+                    item.H = box.Height;
+                }
+                if (notebookMode) EnsureNotebookCapacity(CapacityBounds(item), true);
                 return;
             }
-            double maxWidth = 1000000;
-            double maxHeight = 1000000;
+            const double maxSize = 1000000;
             if (item.Kind == ObjectKind.Image)
             {
                 double initialLength = original.W * original.W + original.H * original.H;
                 double ratio = 1 + (dx * original.W + dy * original.H) / Math.Max(1, initialLength);
                 ratio = Clamp(ratio, 12 / Math.Max(original.W, original.H),
-                    Math.Min(maxWidth / original.W, maxHeight / original.H));
+                    Math.Min(maxSize / original.W, maxSize / original.H));
                 item.W = original.W * ratio;
                 item.H = original.H * ratio;
             }
             else
             {
-                item.W = Clamp(original.W + dx, item.Kind == ObjectKind.Text ? 60 : 5, maxWidth);
-                item.H = item.Kind == ObjectKind.Text ? MeasureText(item) : Clamp(original.H + dy, 5, maxHeight);
+                item.W = Clamp(original.W + dx, 60, maxSize);
+                item.H = MeasureText(item);
                 KeepOnSheet(item);
             }
         }
@@ -2803,7 +2812,8 @@ namespace JohnnyboardPdf
                 if (selectionFrame != null)
                 {
                     selectionFrame.Visibility = Visibility.Collapsed;
-                    resizeHandle.Visibility = Visibility.Collapsed;
+                    foreach (var handle in resizeHandles)
+                        handle.Visibility = Visibility.Collapsed;
                 }
                 return;
             }
@@ -2813,15 +2823,10 @@ namespace JohnnyboardPdf
                 {
                     Stroke = selectionBrush,
                     StrokeThickness = 1.5,
+                    IsHitTestVisible = false,
                     StrokeDashArray = new DoubleCollection { 4, 2 }
                 };
                 Preview.Children.Add(selectionFrame);
-                resizeHandle = new Ellipse
-                {
-                    Width = 12, Height = 12, Stroke = selectionBrush, StrokeThickness = 2,
-                    Fill = new SolidColorBrush(Colors.White)
-                };
-                Preview.Children.Add(resizeHandle);
             }
             Rect box = Bounds(item);
             Canvas.SetLeft(selectionFrame, box.Left - 4);
@@ -2829,20 +2834,57 @@ namespace JohnnyboardPdf
             selectionFrame.Width = box.Width + 8;
             selectionFrame.Height = box.Height + 8;
             selectionFrame.Visibility = Visibility.Visible;
-            resizeHandle.Visibility = item.Kind == ObjectKind.Ink ? Visibility.Collapsed : Visibility.Visible;
-            Point handle = ResizePosition(item);
-            Canvas.SetLeft(resizeHandle, handle.X - resizeHandle.Width / 2);
-            Canvas.SetTop(resizeHandle, handle.Y - resizeHandle.Height / 2);
+            var handles = HandlesFor(item.Kind);
+            double scale = whiteboard ? 1 : notebookZoom;
+            while (resizeHandles.Count < handles.Length)
+            {
+                var dot = new Ellipse { Stroke = selectionBrush, Fill = new SolidColorBrush(Colors.White) };
+                resizeHandles.Add(dot);
+                Preview.Children.Add(dot);
+            }
+            for (int i = 0; i < resizeHandles.Count; i++)
+            {
+                var dot = resizeHandles[i];
+                dot.Visibility = i < handles.Length ? Visibility.Visible : Visibility.Collapsed;
+                if (i >= handles.Length) continue;
+                var position = ResizePosition(item, handles[i]);
+                dot.Width = dot.Height = 12 / scale;
+                dot.StrokeThickness = 2 / scale;
+                Canvas.SetLeft(dot, position.X - dot.Width / 2);
+                Canvas.SetTop(dot, position.Y - dot.Height / 2);
+            }
         }
 
-        private static Point ResizePosition(DrawingObject item) => new Point(item.X + item.W, item.Y + item.H);
-
-        private static bool NearResizeHandle(DrawingObject item, Point point)
+        private static ShapeHandle[] HandlesFor(ObjectKind kind)
         {
-            if (item.Kind == ObjectKind.Ink)
-                return false;
-            Point handle = ResizePosition(item);
-            return Math.Abs(point.X - handle.X) <= 10 && Math.Abs(point.Y - handle.Y) <= 10;
+            if (kind == ObjectKind.Ink) return Array.Empty<ShapeHandle>();
+            if (IsSegmentShape(kind)) return PageMarkGeometry.SegmentHandles;
+            if (kind == ObjectKind.Rectangle || kind == ObjectKind.Ellipse) return PageMarkGeometry.BoxHandles;
+            return CornerHandle;
+        }
+
+        private static Point ResizePosition(DrawingObject item, ShapeHandle handle) =>
+            PageMarkGeometry.HandlePosition(handle, new Point(item.X, item.Y), new Point(item.X + item.W, item.Y + item.H));
+
+        private bool BeginResize(Point location)
+        {
+            if (selected < 0) return false;
+            var item = objects[selected];
+            double radius = 10 / (whiteboard ? 1 : notebookZoom);
+            double nearest = radius * radius;
+            resizeHandle = ShapeHandle.None;
+            foreach (var handle in HandlesFor(item.Kind))
+            {
+                double distance = PageMarkGeometry.DistanceSquared(location, ResizePosition(item, handle));
+                if (distance > nearest) continue;
+                nearest = distance;
+                resizeHandle = handle;
+            }
+            if (resizeHandle == ShapeHandle.None) return false;
+            gesture = Gesture.Resize;
+            active = item.Copy();
+            activeVisual = visuals[selected];
+            return true;
         }
 
         private void Append(DrawingObject item, bool selectItem, Point? previewFocus = null)
@@ -3452,7 +3494,9 @@ namespace JohnnyboardPdf
             Window.Current != null &&
             (Window.Current.CoreWindow.GetKeyState(key) & CoreVirtualKeyStates.Down) != 0;
 
-        private async void OpenImage_Click(object sender, RoutedEventArgs e)
+        private async void OpenImage_Click(object sender, RoutedEventArgs e) => await OpenImageAsync(tableActive);
+
+        private async Task OpenImageAsync(bool intoTable)
         {
             if (importing)
                 return;
@@ -3467,7 +3511,7 @@ namespace JohnnyboardPdf
                 if (file != null && batch == generation)
                 {
                     using (var stream = await file.OpenReadAsync())
-                        await InsertImageAsync(stream, batch);
+                        await InsertImageAsync(stream, batch, null, intoTable);
                 }
             }
             catch (Exception)
@@ -3481,9 +3525,9 @@ namespace JohnnyboardPdf
             }
         }
 
-        private async void Paste_Click(object sender, RoutedEventArgs e) => await PasteAsync();
+        private async void Paste_Click(object sender, RoutedEventArgs e) => await PasteAsync(intoTable: tableActive);
 
-        private async Task PasteAsync(Point? at = null)
+        private async Task PasteAsync(Point? at = null, bool intoTable = false)
         {
             if (importing)
                 return;
@@ -3495,14 +3539,16 @@ namespace JohnnyboardPdf
                 if (clipboard.Contains(DrawingClipboardFormat))
                 {
                     var value = await clipboard.GetDataAsync(DrawingClipboardFormat);
-                    if (batch == generation)
-                        PasteDrawingSelection(value as string);
+                    if (batch != generation) return;
+                    if (intoTable)
+                        PasteTableSelection(value as string);
+                    else PasteDrawingSelection(value as string);
                 }
                 else if (clipboard.Contains(StandardDataFormats.Bitmap))
                 {
                     var reference = await clipboard.GetBitmapAsync();
                     using (var stream = await reference.OpenReadAsync())
-                        await InsertImageAsync(stream, batch, at);
+                        await InsertImageAsync(stream, batch, at, intoTable);
                 }
                 else if (clipboard.Contains(StandardDataFormats.StorageItems))
                 {
@@ -3512,7 +3558,7 @@ namespace JohnnyboardPdf
                         if (item is StorageFile file && batch == generation)
                         {
                             using (var stream = await file.OpenReadAsync())
-                                await InsertImageAsync(stream, batch, at);
+                                await InsertImageAsync(stream, batch, at, intoTable);
                             return;
                         }
                     }
@@ -3520,13 +3566,15 @@ namespace JohnnyboardPdf
                 else if (clipboard.Contains(StandardDataFormats.Text))
                 {
                     string text = await clipboard.GetTextAsync();
-                    if (batch == generation && !string.IsNullOrWhiteSpace(text))
+                    if (batch == generation && !string.IsNullOrEmpty(text))
                     {
                         if (notebookMode && book != null)
                         {
-                            SendBookCommand("paste", text);
+                            if (intoTable) InsertIntoTable("paste", text);
+                            else SendBookCommand("paste", text);
                             return;
                         }
+                        if (string.IsNullOrWhiteSpace(text)) return;
                         if (text.Length > MaxText)
                         {
                             ShowNotice("文字过长，未粘贴。请分段粘贴或导入为笔记。");
@@ -3552,7 +3600,32 @@ namespace JohnnyboardPdf
             }
         }
 
-        private async Task InsertImageAsync(IRandomAccessStream stream, int batch, Point? at = null)
+        private void InsertIntoTable(string action, string value)
+        {
+            if (book != null && tableActive)
+                SendBookCommand(action, value);
+            else ShowNotice("请先选择要插入的单元格。");
+        }
+
+        private void PasteTableSelection(string data)
+        {
+            // Images copied from the drawing layer use the private selection
+            // format, not the system bitmap format.
+            if (!string.IsNullOrEmpty(data) && data.Length <= MaxJsonLength &&
+                JsonArray.TryParse(data, out var entries) && entries.Count == 1 &&
+                entries[0].ValueType == JsonValueType.Object)
+            {
+                var item = ReadObject(entries[0].GetObject());
+                if (item != null && (item.Kind == ObjectKind.Image || item.Kind == ObjectKind.Text))
+                {
+                    InsertIntoTable(item.Kind == ObjectKind.Image ? "tableImage" : "paste", item.Content);
+                    return;
+                }
+            }
+            ShowNotice("请复制单张图片或文字后粘贴到单元格。");
+        }
+
+        private async Task InsertImageAsync(IRandomAccessStream stream, int batch, Point? at, bool intoTable)
         {
             if (batch != generation)
                 return;
@@ -3598,6 +3671,11 @@ namespace JohnnyboardPdf
                     if (batch != generation)
                         return;
                     string data = Convert.ToBase64String(buffer);
+                    if (intoTable)
+                    {
+                        InsertIntoTable("tableImage", data);
+                        return;
+                    }
                     int total = data.Length;
                     int imageCount = 1;
                     foreach (var item in objects)

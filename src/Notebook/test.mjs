@@ -22,7 +22,12 @@ try {
       postMessage(msg) {
         if (msg.type === 'changed') window.text = msg.text
         if (msg.type === 'changed') window.lastSettings = msg.settings
+        if (msg.type === 'stats') window.noteStats = msg.text
+        if (msg.type === 'layout') window.noteZoom = msg.zoom
         if (msg.type === 'box') window.box = msg
+        if (msg.type === 'contextMenu') window.contextRequest = msg
+        if (msg.type === 'tableFocus') window.tableFocus = msg.active
+        if (msg.type === 'chooseImage') window.chooseImage = msg
         if (msg.type === 'result') window.results.push(msg)
         if (msg.type === 'error') throw new Error(msg.error)
       },
@@ -34,12 +39,30 @@ try {
   const init = async (text, options = {}) => {
     await page.evaluate(text => { window.text = text; window.results = []; window.box = null },text)
     await send({ type:'init', text, title:'课堂笔记', date:'2026', colors:{}, settings:{},
-      x:0, y:0, bottom:1060, right:0, ...options })
+      x:0, y:0, bottom:1060, right:0, cornerInset:0, ...options })
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   }
   const text = () => page.evaluate(() => window.text)
   const key = s => page.keyboard.press(s)
   const input = s => page.keyboard.insertText(s)
+  await init('测试', {bottom:0})
+  assert.equal(await page.evaluate(() => window.noteStats), '2 字  ·  2 字符  ·  1 行 1 列')
+  await page.locator('.cm-content').focus()
+  await key('Shift+End')
+  assert.equal(await page.evaluate(() => window.noteStats), '2 字  ·  2 字符  ·  1 行 3 列  ·  选中 2')
+  await input('新')
+  assert.equal(await page.evaluate(() => window.noteStats), '1 字  ·  1 字符  ·  1 行 2 列')
+  for (const [action, zoom] of [['larger',1.1], ['resetZoom',1], ['smaller',.9]]) {
+    await send({type:'command', action})
+    await page.waitForFunction(z => window.noteZoom === z, zoom, {timeout:2000})
+    assert(await page.evaluate(() => ['#scroll','#ruled'].every(selector =>
+      Math.abs(document.querySelector(selector).getBoundingClientRect().bottom - innerHeight) < 1)))
+  }
+  await init('一行文字\n'.repeat(32), {cornerInset:82, zoom:1.2})
+  await page.locator('#scroll').evaluate(el => { el.scrollTop = el.scrollHeight })
+  assert(await page.locator('#editor').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight - 81))
+  console.log('PASS: native stats, selection, zoom, full-height page and last-line clearance')
+
   await init('')
   await page.mouse.click(330,274)
   assert(await page.locator('.cm-content').evaluate(el => el === document.activeElement))
@@ -190,6 +213,13 @@ try {
   await page.waitForTimeout(80)
   assert.equal(await page.locator('.live-table tbody tr').count(), 2, 'Tab on last cell adds a row')
   assert.match(await text(), /\|1\|2\|\n\|/)
+  await input('新行')
+  await key('Tab')
+  await input('第二列')
+  await page.locator('#title').click()
+  await init(await text())
+  assert.deepEqual(await page.locator('.live-table tbody td').allTextContents(), ['1','2','新行','第二列'],
+    'typing in a new row survives changing cells, blur and reload')
   // Ruled alignment and opaque cell background are preserved.
   await init('|a|b|c|\n|:--|:-:|--:|\n|1|2|3|')
   await page.waitForFunction(() => {
@@ -276,6 +306,194 @@ try {
   assert(await page.locator('#insert button[data-action=ruled]').count() === 1, 'ruled toggle in more panel')
   assert.deepEqual(errors,[])
   console.log('PASS: context menu groups, viewport clamp, keyboard nav, selection commands, trimmed panel')
+
+  // In the app the menu is a native flyout. Simulate its replies through
+  // the same channel and check that commands use the right-clicked range.
+  const nativeMenu = { nativeContextMenu:true }
+  const requestMenu = async (x, y) => {
+    await page.evaluate(() => { window.contextRequest = null })
+    await page.mouse.click(x, y, { button:'right' })
+    assert(await page.locator('#context').isHidden(), 'no HTML popup behind the drawing layer')
+    return page.evaluate(() => window.contextRequest)
+  }
+  await init('测试文本\n另一行', nativeMenu)
+  await page.mouse.click(100, 192)
+  await key('Home')
+  await key('Shift+End')
+  assert.deepEqual(await requestMenu(109, 192),
+    { type:'contextMenu', x:109, y:192, selection:'测试文本', tableRow:-1 })
+  assert.equal(await text(), '测试文本\n另一行', 'requesting a copy does not edit the document')
+  await send({ type:'command', action:'cut', value:'旧选区' })
+  assert.equal(await text(), '测试文本\n另一行', 'a stale cut acknowledgement is ignored')
+  await send({ type:'command', action:'cut', value:'测试文本' })
+  assert.equal(await text(), '\n另一行')
+  await send({ type:'command', action:'paste', value:'粘贴内容' })
+  assert.equal(await text(), '粘贴内容\n另一行')
+  await key('Control+z')
+  assert.equal(await text(), '\n另一行', 'menu paste can be undone separately')
+  await key('Control+z')
+  assert.equal(await text(), '测试文本\n另一行', 'menu cut can be undone')
+  await key('Control+Home')
+  await key('Shift+End')
+  assert.equal((await requestMenu(350, 192)).selection, '', 'space beyond a selected line is not selected text')
+  await key('Home')
+  await key('Shift+End')
+  assert.equal((await requestMenu(100, 232)).selection, '', 'right-click outside selection moves caret')
+  for (let level = 1; level <= 5; level++) {
+    const value = '#'.repeat(level)
+    await send({ type:'command', action:'heading', value })
+    assert.equal(await text(), `测试文本\n${value} 另一行`, 'heading level replaces the prefix on the clicked line')
+  }
+  await init('行一', nativeMenu)
+  await requestMenu(110, 273)
+  assert.equal(await text(), '行一', 'right-clicking a blank rule does not commit empty rows')
+  await send({ type:'command', action:'paste', value:'行三' })
+  assert.equal(await text(), '行一\n\n行三')
+  await init('|a|b|\n|---|---|\n|1|2|\n|3|4|', nativeMenu)
+  const tableMenu = async row => {
+    const cell = await page.locator(`.live-table [data-r="${row}"][data-c="1"]`).boundingBox()
+    return requestMenu(Math.round(cell.x + cell.width / 2), Math.round(cell.y + cell.height / 2))
+  }
+  assert.equal((await tableMenu(0)).tableRow, 0, 'host can protect the header')
+  assert.equal((await tableMenu(1)).tableRow, 1)
+  await send({ type:'command', action:'rowBelow' })
+  assert.equal(await text(), '|a|b|\n|---|---|\n|1|2|\n|  |  |\n|3|4|')
+  await init('普通文本', nativeMenu)
+  assert.equal((await requestMenu(100, 192)).tableRow, -1, 'table context does not leak into prose')
+  await page.selectOption('#mode','preview')
+  for (const target of ['#title', '#preview']) {
+    assert(await page.locator(target).evaluate(el =>
+      el.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true }))),
+    'title and preview retain their browser menu')
+  }
+  assert.deepEqual(errors,[])
+  console.log('PASS: native menu bridge, selection, cut/paste, headings, blank lines, table commands')
+
+  // Check the source sent to the host, not just the transient contenteditable DOM.
+  const emptyTable = '|a|b|\n|---|---|\n|||'
+  await init(emptyTable, nativeMenu)
+  await cell.dblclick()
+  assert.equal(await page.evaluate(() => window.box), null, 'double click stays in the table')
+  const ime = await page.context().newCDPSession(page)
+  await ime.send('Input.imeSetComposition', {text:'中文', selectionStart:2, selectionEnd:2})
+  await lastCell.click()
+  await input('第二格')
+  assert.equal(await text(), emptyTable.replace('|||', '|中文|第二格|'), 'changing cells commits the active IME session')
+  await tableMenu(1)
+  await send({type:'command', action:'rowBelow'})
+  await key('Control+z')
+  assert.equal(await text(), emptyTable.replace('|||', '|中文|第二格|'), 'undoing row insertion keeps both edits')
+  await init(emptyTable, nativeMenu)
+  await cell.click()
+  await ime.send('Input.imeSetComposition', { text:'ceshi', selectionStart:5, selectionEnd:5 })
+  await ime.send('Input.insertText', { text:'测试' })
+  await ime.detach()
+  assert.equal(await text(), emptyTable.replace('|||', '|测试||'), 'IME commits in an empty cell')
+  await key('Control+z')
+  assert.equal(await text(), emptyTable, 'undo restores the empty cell')
+  await key('Control+y')
+  assert.equal(await text(), emptyTable.replace('|||', '|测试||'))
+  await cell.click()
+  await key('Control+a')
+  await key('Backspace')
+  await page.keyboard.type('some words|end')
+  await key('Tab')
+  assert.equal(await text(), emptyTable.replace('|||', '|some words\\|end||'),
+    'deleting then retyping keeps focus across spaces and pipes')
+  await tableMenu(1)
+  await send({ type:'command', action:'paste', value:'粘贴内容' })
+  assert.equal(await text(), emptyTable.replace('|||', '|some words\\|end|粘贴内容|'),
+    'native paste goes into the clicked blank cell')
+  await tableMenu(1)
+  await send({ type:'command', action:'colLeft' })
+  await lastCell.click()
+  await input('新列')
+  await page.locator('#title').click()
+  await init(await text())
+  assert.deepEqual(await page.locator('.live-table tbody td').allTextContents(), ['some words|end','新列','粘贴内容'])
+  assert.deepEqual(errors,[])
+  console.log('PASS: blank table cells, IME, undo/redo, retyping, paste and reload')
+
+  // Native file picker, mixed text, direct manipulation and storage round trip.
+  await init(emptyTable, nativeMenu)
+  await tableMenu(1)
+  await send({type:'command', action:'chooseImage'})
+  assert.deepEqual(await page.evaluate(() => window.chooseImage), {type:'chooseImage', table:true})
+  const png = await page.evaluate(() => {
+    const el = document.createElement('canvas')
+    el.width = 240; el.height = 120
+    el.getContext('2d').fillRect(0,0,240,120)
+    return el.toDataURL().split(',')[1]
+  })
+  await send({type:'command', action:'tableImage', value:png})
+  const withPicture = await text()
+  const stored = await page.evaluate(() => window.lastSettings)
+  assert.deepEqual(Object.values(stored.tableImages), [png])
+  assert(!withPicture.includes(png))
+  const photo = lastCell.locator('img')
+  await photo.evaluate(img => img.decode())
+  const original = await photo.boundingBox()
+  const handle = lastCell.locator('.cell-resize')
+  await handle.hover()
+  const grip = await handle.boundingBox()
+  await page.mouse.down()
+  await page.mouse.move(grip.x + grip.width/2 - 64, grip.y + grip.height/2 - 32, {steps:8})
+  await page.mouse.up()
+  const resized = await text()
+  assert.notEqual(resized, withPicture)
+  const smaller = await photo.boundingBox()
+  assert.equal(smaller.width, original.width - 64)
+  assert.equal(smaller.height, smaller.width / 2)
+  await key('Control+z')
+  assert.equal(await text(), withPicture)
+  await key('Control+y')
+  assert.equal(await text(), resized)
+  await input('插图')
+  assert.equal(await lastCell.locator('img').count(), 1)
+  assert((await text()).includes('插图'))
+  await init(await text(), {settings:stored})
+  await photo.evaluate(img => img.decode())
+  assert.equal((await photo.boundingBox()).width, smaller.width)
+  assert.equal(await lastCell.textContent(), '插图')
+  await save('html')
+  const htmlTable = await page.evaluate(() => results[0].html)
+  assert(htmlTable.includes(png) && !htmlTable.includes('class="cell-resize"'))
+  await init('', {html:htmlTable})
+  assert.equal((await photo.boundingBox()).width, smaller.width)
+  await photo.hover()
+  await lastCell.locator('.cell-remove').click()
+  assert.equal(await photo.count(), 0)
+  assert.equal(await lastCell.textContent(), '插图')
+  assert.deepEqual(await page.evaluate(() => window.lastSettings.tableImages), {})
+  await key('Control+z')
+  assert.equal(await photo.count(), 1)
+  await init(emptyTable, {zoom:1.25})
+  await cell.click()
+  await input('图|')
+  await cell.evaluate((el, data) => {
+    const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([bytes], 'sheet.png', {type:'image/png'}))
+    el.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles:true, cancelable:true}))
+  }, png)
+  const pasted = cell.locator('img')
+  await pasted.waitFor({timeout:3000})
+  assert((await text()).includes('图\\|![图片]'))
+  assert.equal(await page.locator('.live-table tbody td').count(), 2)
+  const small = await pasted.boundingBox()
+  const corner = cell.locator('.cell-resize')
+  await corner.hover()
+  const box = await corner.boundingBox()
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width/2 + 50, box.y + box.height/2 + 25, {steps:6})
+  await page.mouse.up()
+  assert(Math.abs((await pasted.boundingBox()).width - small.width - 50) < 2, 'drag scales with notebook zoom')
+  await page.locator('#title').click()
+  assert.equal(await page.evaluate(() => window.tableFocus), false)
+  await page.selectOption('#mode', 'preview')
+  assert.equal(await page.locator('#preview td img').count(), 1)
+  assert.deepEqual(errors,[])
+  console.log('PASS: inline table PNG, resize, undo/redo, text, save, HTML reimport, delete')
 
   // In-place code block editing: stays highlighted, edits map to inner lines.
   await init('前文\n\n```js\nconst n = 1\nlet x = 2\n```\n\n后文')

@@ -50,6 +50,7 @@ namespace JohnnyboardPdf
         private readonly SemaphoreSlim actions = new SemaphoreSlim(1);
         private readonly DispatcherTimer saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
         private readonly DispatcherTimer renderTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(240) };
+        private readonly DispatcherTimer noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         private readonly RecentPdfLibrary projects = new RecentPdfLibrary();
         private readonly List<PdfDocumentSession> recentSessions = new List<PdfDocumentSession>();
         private PdfDocumentSession session;
@@ -82,6 +83,13 @@ namespace JohnnyboardPdf
             activePreset = toolPresets[0];
             tool = activePreset.Command;
             InitializeComponent();
+            CornerTools.SizeChanged += (sender, args) => UpdateCornerClearance();
+            StatusText.RegisterPropertyChangedCallback(TextBlock.TextProperty, StatusText_Changed);
+            noticeTimer.Tick += (sender, args) =>
+            {
+                noticeTimer.Stop();
+                StatusNotice.Visibility = Visibility.Collapsed;
+            };
             InkDock.SizeChanged += (sender, args) =>
             {
                 if (layoutReady)
@@ -205,6 +213,17 @@ namespace JohnnyboardPdf
             SetProjectsLayout();
         }
 
+        private void StatusText_Changed(DependencyObject sender, DependencyProperty property)
+        {
+            noticeTimer.Stop();
+            string text = StatusText.Text;
+            // Routine autosaves should never interrupt typing or drawing.
+            bool show = !string.IsNullOrEmpty(text) && text != ProjectSaved && text != NotesSaved &&
+                text != UnsavedChanges && text != LoadingNotes;
+            StatusNotice.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (show) noticeTimer.Start();
+        }
+
         private void Workspace_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             if (layoutReady)
@@ -224,6 +243,42 @@ namespace JohnnyboardPdf
             DividerColumn.Width = new GridLength(projectsVisible ? 8 : 0);
             ProjectsPanel.Visibility = ProjectsGrip.Visibility = projectsVisible ? Visibility.Visible : Visibility.Collapsed;
             LayoutChrome();
+            SetCornerLayout();
+        }
+
+        private bool CornerInLibrary => ProjectsColumn.Width.Value >= 148;
+
+        private void SetCornerLayout()
+        {
+            // The library gives the controls their own space. With the library closed,
+            // float just the controls instead of reserving a row across the document.
+            bool docked = CornerInLibrary;
+            double width = docked ? ProjectsColumn.Width.Value : Workspace.ActualWidth;
+            Grid.SetRow(CornerTools, docked ? 1 : 0);
+            Grid.SetColumnSpan(CornerTools, docked ? 1 : 3);
+            CornerTools.Margin = new Thickness(10, 0, docked ? 2 : 10, 10);
+            NotebookTools.Orientation = width < 460 ? Orientation.Vertical : Orientation.Horizontal;
+            NotebookStats.MaxWidth = Math.Min(310, Math.Max(100, width - 36));
+            PdfActions.Orientation = width < 360 ? Orientation.Vertical : Orientation.Horizontal;
+            UpdateCornerClearance();
+        }
+
+        private void UpdateCornerClearance()
+        {
+            // Allow the final line or page edge to scroll above floating controls.
+            // This extends the scroll range only; it never reduces the viewport.
+            double clearance = CornerInLibrary || CornerTools.Visibility != Visibility.Visible
+                ? 0 : CornerTools.ActualHeight + 16;
+            if (showingPdf)
+            {
+                double zoom = Viewer.ZoomFactor;
+                double left = Viewer.Margin.Left + Math.Max(0, (Viewer.ActualWidth - ReferenceWidth * zoom) / 2);
+                double extra = left < CornerTools.ActualWidth + 10 ? Math.Max(0, clearance / zoom - 24) : 0;
+                if (Math.Abs(ContinuousLayout.Margin.Bottom - extra) > .1)
+                    ContinuousLayout.Margin = new Thickness(0, 0, 0, extra);
+            }
+            else if (activeCreative?.Kind == WorkspaceKind.Notebook)
+                creativeCanvas?.SetBookCornerInset(clearance);
         }
 
         private void ViewerHost_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -249,11 +304,17 @@ namespace JohnnyboardPdf
                 edge == InkDockEdge.Right ? HorizontalAlignment.Right : HorizontalAlignment.Center;
             InkDock.VerticalAlignment = edge == InkDockEdge.Top ? VerticalAlignment.Top :
                 edge == InkDockEdge.Bottom ? VerticalAlignment.Bottom : VerticalAlignment.Center;
-            InkDock.Margin = new Thickness(DockMargin);
-            InkDock.MaxWidth = Math.Max(0, ViewerHost.ActualWidth - (editorFullScreen ? 116 : DockMargin * 2));
-            InkDock.MaxHeight = Math.Max(0, ViewerHost.ActualHeight - DockMargin * 2);
+            // Keep the lower-left corner available even when the pen rail is docked at the bottom.
+            bool bottomRail = !CornerInLibrary && edge == InkDockEdge.Bottom;
+            double leftGap = bottomRail && ViewerHost.ActualWidth >= 560 ? 320 : 0;
+            double lowerGap = (!CornerInLibrary && edge == InkDockEdge.Left) || (bottomRail && leftGap == 0)
+                ? (Workspace.ActualWidth < 360 ? 88 : 56) : 0;
+            InkDock.Margin = new Thickness(DockMargin + leftGap, DockMargin, DockMargin, DockMargin + lowerGap);
+            InkDock.MaxWidth = Math.Max(0, ViewerHost.ActualWidth - leftGap - (editorFullScreen ? 116 : DockMargin * 2));
+            InkDock.MaxHeight = Math.Max(0, ViewerHost.ActualHeight - DockMargin * 2 - lowerGap);
             double horizontalReservation = Math.Max(DockReservation, InkDock.ActualWidth + DockMargin * 2);
-            double verticalReservation = Math.Max(DockReservation, InkDock.ActualHeight + DockMargin * 2);
+            double verticalReservation = Math.Max(DockReservation, InkDock.ActualHeight + DockMargin * 2)
+                + (bottomRail ? lowerGap : 0);
             var insets = new Thickness(
                 edge == InkDockEdge.Left ? horizontalReservation : 0,
                 edge == InkDockEdge.Top ? verticalReservation : 0,
@@ -263,6 +324,7 @@ namespace JohnnyboardPdf
             UpdatePdfLayoutWidth();
             QuickTools.SetEdgeInsets(creativeQuickTools
                 ? new Thickness(0, editorFullScreen ? DockReservation : 0, 0, 0) : insets);
+            SetCornerLayout();
         }
 
         private void ProjectsGrip_DragStarted(object sender, DragStartedEventArgs e)
@@ -650,7 +712,12 @@ namespace JohnnyboardPdf
 
             if (creativeCanvas != null)
                 LayoutCreativeTools();
-            PageNavigation.Visibility = PdfZoomControls.Visibility = showingPdf ? Visibility.Visible : Visibility.Collapsed;
+            bool notebook = activeCreative?.Kind == WorkspaceKind.Notebook;
+            CornerTools.Visibility = showingPdf || notebook ? Visibility.Visible : Visibility.Collapsed;
+            PdfTools.Visibility = showingPdf ? Visibility.Visible : Visibility.Collapsed;
+            NotebookTools.Visibility = notebook ? Visibility.Visible : Visibility.Collapsed;
+            NotebookTools.IsHitTestVisible = !busy;
+            SetCornerLayout();
             PreviousButton.IsEnabled = enabled && pageIndex > 0;
             NextButton.IsEnabled = enabled && pageIndex + 1 < session.PageCount;
             PageNumber.IsEnabled = ZoomInButton.IsEnabled = ZoomOutButton.IsEnabled = FitButton.IsEnabled = enabled;
@@ -1077,6 +1144,7 @@ namespace JohnnyboardPdf
         private void Viewer_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             UpdatePdfLayoutWidth();
+            UpdateCornerClearance();
             if (fitting && !positioningViewport && !busy)
             {
                 FitPage();
@@ -1088,6 +1156,7 @@ namespace JohnnyboardPdf
             if (ZoomText != null)
             {
                 ZoomText.Text = Viewer.ZoomFactor.ToString("P0", CultureInfo.CurrentCulture);
+                UpdateCornerClearance();
             }
         }
 

@@ -15,6 +15,19 @@ namespace JohnnyboardPdf
     {
         private static readonly string[] TextFormats = { ".txt", ".md", ".markdown", ".html", ".htm" };
 
+        private void BookInfo_Changed(object sender, EventArgs e)
+        {
+            if (sender != creativeCanvas || activeCreative?.Kind != WorkspaceKind.Notebook) return;
+            NotebookStats.Text = creativeCanvas.BookStats;
+            NotebookZoom.Content = creativeCanvas.BookZoomPercent + "%";
+        }
+
+        private void NotebookZoom_Click(object sender, RoutedEventArgs e)
+        {
+            if (busy || settingsOpen || activeCreative?.Kind != WorkspaceKind.Notebook) return;
+            creativeCanvas.SendBookCommand((string)((FrameworkElement)sender).Tag);
+        }
+
         private void NotebookKey_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
         {
             if (busy || settingsOpen) return;
