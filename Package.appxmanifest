@@ -4,7 +4,7 @@
          xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap mp rescap">
-  <Identity Name="JohnnyboardPDF" Publisher="CN=Johnnyboard PDF" Version="1.4.59.0" />
+  <Identity Name="JohnnyboardPDF" Publisher="CN=Johnnyboard PDF" Version="1.4.60.0" />
   <mp:PhoneIdentity PhoneProductId="0ff58e7a-3af3-47c7-ac78-dc1f68ad2b31"
                     PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 

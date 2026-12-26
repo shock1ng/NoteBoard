@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:JohnnyboardPdf"
     IsTabStop="False"
+    KeyboardAcceleratorPlacementMode="Hidden"
     PreviewKeyDown="Editor_PreviewKeyDown"
     RequestedTheme="Light">
     <Page.Resources>
@@ -779,7 +780,7 @@
                                Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" IsHitTestVisible="False"/>
                 </Grid>
                 <ScrollViewer x:Name="Viewer" Visibility="Collapsed"
-                              MinZoomFactor="0.1" MaxZoomFactor="5" ZoomMode="Enabled"
+                              MinZoomFactor="0.1" MaxZoomFactor="10" ZoomMode="Enabled"
                               HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
                               VerticalScrollMode="Enabled" VerticalScrollBarVisibility="Auto"
                               HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
@@ -932,7 +933,7 @@
                                         ToolTipService.ToolTip="缩小" AutomationProperties.Name="缩小">
                                     <FontIcon Glyph="&#xE71F;" FontSize="15"/>
                                 </Button>
-                                <TextBlock x:Name="ZoomText" Width="44" TextAlignment="Center" VerticalAlignment="Center" FontSize="13"/>
+                                <TextBlock x:Name="ZoomText" MinWidth="48" TextAlignment="Center" VerticalAlignment="Center" FontSize="13"/>
                                 <Button x:Name="ZoomInButton" Style="{StaticResource CornerButton}" Click="ZoomIn_Click"
                                         ToolTipService.ToolTip="放大" AutomationProperties.Name="放大">
                                     <FontIcon Glyph="&#xE8A3;" FontSize="15"/>

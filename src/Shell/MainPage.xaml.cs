@@ -25,8 +25,6 @@ namespace JohnnyboardPdf
     public sealed partial class MainPage : Page
     {
         private const double ReferenceWidth = AnnotatedPdfExporter.ReferenceWidth;
-        private const float MinimumZoom = 0.1f;
-        private const float MaximumZoom = 5f;
         private const double FirstPreviewWidth = 400;
         private const int SessionLimit = 4;
         private const string ProjectsWidthSetting = "ProjectsWidth";
@@ -1127,7 +1125,7 @@ namespace JohnnyboardPdf
                 PositionPage(page, GetFitZoom(page.Height));
         }
 
-        private static float ClampZoom(double zoom) => (float)Math.Max(MinimumZoom, Math.Min(MaximumZoom, zoom));
+        private float ClampZoom(double zoom) => (float)Math.Max(Viewer.MinZoomFactor, Math.Min(Viewer.MaxZoomFactor, zoom));
 
         private void ZoomIn_Click(object sender, RoutedEventArgs e) => ZoomBy(1.25);
         private void ZoomOut_Click(object sender, RoutedEventArgs e) => ZoomBy(0.8);
@@ -1155,7 +1153,7 @@ namespace JohnnyboardPdf
         {
             if (ZoomText != null)
             {
-                ZoomText.Text = Viewer.ZoomFactor.ToString("P0", CultureInfo.CurrentCulture);
+                ZoomText.Text = Viewer.ZoomFactor.ToString("0%", CultureInfo.CurrentCulture);
                 UpdateCornerClearance();
             }
         }
